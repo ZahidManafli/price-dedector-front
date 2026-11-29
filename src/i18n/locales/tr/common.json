@@ -1165,6 +1165,17 @@
     "saving": "Kaydediliyor...",
     "save": "Kaydet"
   },
+  "setInitialPasswordModal": {
+    "title": "Yeni şifre belirleyin",
+    "description": "Hesabınız için geçici bir şifre oluşturuldu. Devam etmek için kendi şifrenizi belirleyin.",
+    "newPasswordPlaceholder": "Yeni şifre (en az 8 karakter)",
+    "confirmPasswordPlaceholder": "Yeni şifreyi onaylayın",
+    "mismatch": "Şifreler eşleşmiyor",
+    "tooShort": "Şifre en az 8 karakter olmalıdır",
+    "failed": "Şifre belirlenemedi",
+    "saving": "Kaydediliyor...",
+    "save": "Şifreyi belirle"
+  },
   "settingsPage": {
     "title": "Ayarlar",
     "dateOfBirth": "Doğum tarihi",

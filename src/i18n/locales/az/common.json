@@ -1320,6 +1320,17 @@
     "saving": "Yadda saxlanılır...",
     "save": "Yadda saxla"
   },
+  "setInitialPasswordModal": {
+    "title": "Yeni şifrə təyin edin",
+    "description": "Hesabınız üçün sistem tərəfindən müvəqqəti şifrə yaradılıb. Davam etmək üçün özünüzə məxsus yeni şifrə təyin edin.",
+    "newPasswordPlaceholder": "Yeni şifrə (ən azı 8 simvol)",
+    "confirmPasswordPlaceholder": "Yeni şifrənin təsdiqi",
+    "mismatch": "Şifrələr üst-üstə düşmür",
+    "tooShort": "Şifrə ən azı 8 simvoldan ibarət olmalıdır",
+    "failed": "Şifrə təyin edilmədi",
+    "saving": "Yadda saxlanılır...",
+    "save": "Şifrəni təyin et"
+  },
   "settingsPage": {
     "title": "Ayarlar",
     "dateOfBirth": "Doğum günü",

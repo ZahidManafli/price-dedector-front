@@ -29,6 +29,7 @@ api.interceptors.request.use((config) => {
     url.startsWith('/payments/epoint/checkout/') ||
     url.startsWith('/payments/epoint/widget/') ||
     url.startsWith('/payments/epoint/status/') ||
+    url.includes('/exchange-session') ||
     url.startsWith('/payments/luhive/checkout/') ||
     url.startsWith('/payments/luhive/confirm/') ||
     url.startsWith('/api/partners/public') ||
@@ -127,6 +128,8 @@ export const authAPI = {
   login: (email, password) => api.post('/auth/login', { email, password }),
   changePassword: (currentPassword, newPassword) =>
     api.post('/auth/change-password', { currentPassword, newPassword }),
+  setInitialPassword: (newPassword, confirmPassword) =>
+    api.post('/auth/set-initial-password', { newPassword, confirmPassword }),
   setBirthday: (dateOfBirth) => api.put('/auth/birthday', { dateOfBirth }),
   acceptPrivacyPolicy: (version) => api.put('/auth/privacy-consent', { version }),
   updateOnboardingTourState: (state) => api.post('/auth/onboarding-tour/state', { state }),
@@ -219,6 +222,9 @@ export const paymentsAPI = {
   getPaymentStatus: (requestId) => api.get(`/payments/epoint/status/${encodeURIComponent(requestId)}`),
   payNowWidget: (data) => api.post('/payments/epoint/pay-now/widget', data),
   getRenewalWidgetStatus: (attemptId) => api.get(`/payments/epoint/pay-now/widget/${encodeURIComponent(attemptId)}/status`),
+  // One-time post-payment auto-login (see PaymentSuccessPage.jsx) — public,
+  // same trust model as getPaymentStatus above.
+  exchangeSession: (requestId) => api.post(`/payments/subscription-requests/${encodeURIComponent(requestId)}/exchange-session`),
 };
 
 // Luhive integration — see LUHIVE_INTEGRATION.md. Both routes are public

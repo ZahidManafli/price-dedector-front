@@ -665,6 +665,17 @@
     "saving": "Saving...",
     "save": "Save"
   },
+  "setInitialPasswordModal": {
+    "title": "Set a new password",
+    "description": "A temporary password was generated for your account. Set your own password to continue.",
+    "newPasswordPlaceholder": "New password (at least 8 characters)",
+    "confirmPasswordPlaceholder": "Confirm new password",
+    "mismatch": "Passwords do not match",
+    "tooShort": "Password must be at least 8 characters",
+    "failed": "Failed to set password",
+    "saving": "Saving...",
+    "save": "Set password"
+  },
   "settingsPage": {
     "title": "Settings",
     "dateOfBirth": "Date of birth",

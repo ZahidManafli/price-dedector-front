@@ -9,6 +9,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import Sidebar from './components/Sidebar';
 import BirthdayModal from './components/BirthdayModal';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
+import SetInitialPasswordModal from './components/SetInitialPasswordModal';
 import { PRIVACY_POLICY_VERSION } from './content/privacyPolicy';
 import { TourProvider } from './context/TourContext';
 
@@ -155,6 +156,10 @@ function AppContent() {
     Object.prototype.hasOwnProperty.call(user, 'privacyPolicyVersion') &&
     user.privacyPolicyVersion !== PRIVACY_POLICY_VERSION &&
     !['/privacy', '/extension-privacy', '/maintenance'].includes(location.pathname);
+  // Highest-priority mandatory gate — a brand-new, system-generated password
+  // is a bigger risk left unresolved than the other onboarding steps below,
+  // so it blocks even before Privacy Policy consent.
+  const needsInitialPassword = isAuthenticated && hasToken && !!user?.passwordResetRequired;
 
   // Pages scroll inside <main>, not the window, so the browser never resets the
   // position on navigation. Start every new page at the top; links with a hash
@@ -210,11 +215,14 @@ function AppContent() {
           <CheckilaMascot />
         </React.Suspense>
       )}
-      {/* Mandatory onboarding steps: Privacy Policy consent first, then birthday.
-          The privacy check is skipped if the backend doesn't send the field yet
-          (older backend without migration 145), so nobody gets stuck. */}
-      {needsPrivacyConsent && <PrivacyPolicyModal />}
-      {isAuthenticated && hasToken && user && !needsPrivacyConsent && !user.dateOfBirth && <BirthdayModal />}
+      {/* Mandatory onboarding steps, highest priority first: set a real
+          password (only for accounts the system generated one for), then
+          Privacy Policy consent, then birthday. The privacy check is
+          skipped if the backend doesn't send the field yet (older backend
+          without migration 145), so nobody gets stuck. */}
+      {needsInitialPassword && <SetInitialPasswordModal />}
+      {needsPrivacyConsent && !needsInitialPassword && <PrivacyPolicyModal />}
+      {isAuthenticated && hasToken && user && !needsInitialPassword && !needsPrivacyConsent && !user.dateOfBirth && <BirthdayModal />}
       <main ref={mainRef} className={`flex-1 overflow-auto transition-all duration-300 ${isAuthenticated && hasToken && !hideSidebar ? '' : 'w-full'}`}>
         <div className="min-h-screen">
           <React.Suspense fallback={<RouteFallback />}>
