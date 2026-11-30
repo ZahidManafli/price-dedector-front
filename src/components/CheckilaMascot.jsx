@@ -17,6 +17,7 @@ import { Send, X, Loader2, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check }
 import { useTheme } from '../context/ThemeContext';
 import { mascotAPI } from '../services/api';
 import { findDewisoTemplateById, buildDewisoFullHtmlForTemplate } from '../utils/dewisoTemplates';
+import { copyAddressToExtension } from '../utils/checkilaExtensionBridge';
 
 const WIDGET_SIZE = 150;
 const MARGIN = 16;
@@ -659,6 +660,49 @@ function DevisoCopyButton({ payload, isDark }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// "Copy buyer address" button — shown under a chat bubble right after
+// get_order_details succeeds and the order actually has a usable shipping
+// address. Sends the SAME shipTo shape, via the SAME extension bridge, as
+// the Orders page's own "Copy address" button (see OrdersPage.jsx's
+// buildShipTo/copyAddressToExtension) — so clicking it fills the
+// extension's "Checkila Fill" button on Amazon exactly like that one does.
+// ---------------------------------------------------------------------------
+
+function OrderBuyerCopyButton({ payload, isDark }) {
+  const [status, setStatus] = useState(null); // null | 'copying' | 'success' | 'error' | 'unavailable'
+  const shipTo = payload?.buyer?.shipTo;
+  if (!shipTo || (!shipTo.addressLine1 && !shipTo.fullName)) return null;
+
+  const handleClick = async () => {
+    setStatus('copying');
+    const result = await copyAddressToExtension({ shipTo, orderId: payload.orderId });
+    setStatus(result.unavailable ? 'unavailable' : result.success ? 'success' : 'error');
+    setTimeout(() => setStatus(null), 4000);
+  };
+
+  const label =
+    status === 'copying' ? 'Göndərilir...'
+      : status === 'success' ? 'Kopyalandı!'
+      : status === 'unavailable' ? 'Uzantı tapılmadı'
+      : status === 'error' ? 'Alınmadı, yenidən cəhd edin'
+      : 'Alıcı ünvanını kopyala';
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={status === 'copying'}
+      className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-60 ${
+        isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+      }`}
+    >
+      {status === 'success' ? <Check size={13} className="text-green-500" /> : <ClipboardCopy size={13} />}
+      {label}
+    </button>
+  );
+}
+
 // Which window CustomEvent(s) (see ProductsPage.jsx / ListingsPage.jsx —
 // each registers its own listener and refetches its own data) to fire after
 // a tool call actually succeeds, so whichever of those pages happens to be
@@ -760,12 +804,19 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
         ? [...result.actions].reverse().find((a) => a.tool === 'generate_deviso_listing_html' && a.result && !a.result.error)
         : null;
 
+      // Same idea for get_order_details — attaches the buyer's shipTo so
+      // the bubble can offer the "copy address to extension" button.
+      const orderDetailsAction = Array.isArray(result.actions)
+        ? [...result.actions].reverse().find((a) => a.tool === 'get_order_details' && a.result && !a.result.error)
+        : null;
+
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
           content: result.reply || 'Bağışlayın, cavab ala bilmədim.',
           devisoHtml: devisoAction ? devisoAction.result : null,
+          orderDetails: orderDetailsAction ? orderDetailsAction.result : null,
         },
       ]);
     } catch (e) {
@@ -828,6 +879,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
             >
               <div>{m.content}</div>
               {m.devisoHtml && <DevisoCopyButton payload={m.devisoHtml} isDark={isDark} />}
+              {m.orderDetails && <OrderBuyerCopyButton payload={m.orderDetails} isDark={isDark} />}
             </div>
           </div>
         ))}
