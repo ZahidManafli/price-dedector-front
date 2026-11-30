@@ -114,6 +114,18 @@ export default function ListingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The Checkila Mascot (globally mounted, components/CheckilaMascot.jsx)
+  // dispatches this after any chat tool call that actually mutates a live
+  // eBay listing, so this page re-pulls from eBay and reflects the change
+  // immediately — without it, an admin would only see the mascot's own
+  // change after manually reloading the page.
+  useEffect(() => {
+    const handler = () => loadListings({ forceRefresh: true });
+    window.addEventListener('checkila:listingsChanged', handler);
+    return () => window.removeEventListener('checkila:listingsChanged', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ── Listings loading ──────────────────────────────────────────────────────
   const applyListingsPayload = (data = {}, pageIndex = 0) => {
     setItems(data.items || []);

@@ -659,6 +659,39 @@ function DevisoCopyButton({ payload, isDark }) {
   );
 }
 
+// Which window CustomEvent(s) (see ProductsPage.jsx / ListingsPage.jsx —
+// each registers its own listener and refetches its own data) to fire after
+// a tool call actually succeeds, so whichever of those pages happens to be
+// open reflects the mascot's own change immediately instead of only after a
+// manual reload. Read-only tools (find_products, get_price_history,
+// get_ebay_status, find_listings, generate_deviso_listing_html) are
+// deliberately absent — nothing to refetch for those.
+const TOOL_REFRESH_EVENTS = {
+  update_amazon_price: ['checkila:productsChanged'],
+  update_ebay_price: ['checkila:productsChanged'],
+  set_product_margin: ['checkila:productsChanged'],
+  update_ad_rate: ['checkila:productsChanged'],
+  toggle_check_setting: ['checkila:productsChanged'],
+  track_new_product: ['checkila:productsChanged'],
+  delete_product: ['checkila:productsChanged'],
+  update_listing: ['checkila:listingsChanged'],
+  set_listing_ad_rate: ['checkila:listingsChanged'],
+  set_listing_auto_stock: ['checkila:listingsChanged'],
+  delete_listing: ['checkila:listingsChanged'],
+  // Creates both a tracked Product row and a live eBay listing.
+  list_on_checkila_smart: ['checkila:productsChanged', 'checkila:listingsChanged'],
+};
+
+function dispatchRefreshEventsForActions(actions) {
+  if (!Array.isArray(actions)) return;
+  const eventNames = new Set();
+  for (const action of actions) {
+    if (action?.result?.error) continue; // only a successful mutation needs a refetch
+    for (const eventName of TOOL_REFRESH_EVENTS[action?.tool] || []) eventNames.add(eventName);
+  }
+  eventNames.forEach((eventName) => window.dispatchEvent(new CustomEvent(eventName)));
+}
+
 // ---------------------------------------------------------------------------
 // Chat panel
 // ---------------------------------------------------------------------------
@@ -711,6 +744,10 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
       }
 
       if (result.status === 'error') throw new Error(result.error || 'Checkila köməkçisi uğursuz oldu');
+
+      // Tell whichever of Products/Listings pages is currently open to
+      // refetch its own data — see TOOL_REFRESH_EVENTS above.
+      dispatchRefreshEventsForActions(result.actions);
 
       // If the model called generate_deviso_listing_html and it actually
       // succeeded (no "error" field on its result), attach that structured

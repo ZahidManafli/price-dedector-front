@@ -663,6 +663,18 @@ export default function ProductsPage() {
     fetchEbayAccounts();
   }, []);
 
+  // The Checkila Mascot (globally mounted, components/CheckilaMascot.jsx)
+  // dispatches this after any chat tool call that actually mutates a
+  // product, so this page's table reflects the change immediately —
+  // without it, an admin would only see the mascot's own change after
+  // manually reloading the page.
+  useEffect(() => {
+    const handler = () => fetchProducts();
+    window.addEventListener('checkila:productsChanged', handler);
+    return () => window.removeEventListener('checkila:productsChanged', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     const handler = (e) => {
       if (sortDropRef.current && !sortDropRef.current.contains(e.target)) setSortDropOpen(false);
