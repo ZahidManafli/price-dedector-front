@@ -362,7 +362,7 @@ export default function MarketAnalysisPage() {
   const [calcEbayPrice, setCalcEbayPrice] = useState('');
   const [calcAdRate, setCalcAdRate] = useState('0');
   // Search type: 'slow' uses extension scraping / existing flows, 'fast' uses ZIK via extension
-  const [searchType, setSearchType] = useState(params.type || 'slow');
+  const [searchType, setSearchType] = useState(params.type || 'fast');
   const [soldQuantityByKey, setSoldQuantityByKey] = useState({});
   const [soldQuantity15dByKey, setSoldQuantity15dByKey] = useState({});
   const [soldLoadingByKey, setSoldLoadingByKey] = useState({});
