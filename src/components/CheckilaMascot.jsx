@@ -13,9 +13,10 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import * as THREE from 'three';
-import { Send, X, Loader2, Sparkles, Pin, PinOff, Trash2 } from 'lucide-react';
+import { Send, X, Loader2, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { mascotAPI } from '../services/api';
+import { findDewisoTemplateById, buildDewisoFullHtmlForTemplate } from '../utils/dewisoTemplates';
 
 const WIDGET_SIZE = 150;
 const MARGIN = 16;
@@ -616,6 +617,49 @@ function MascotScene({ containerRef, motionRef }) {
 }
 
 // ---------------------------------------------------------------------------
+// "Copy HTML" button — shown under a chat bubble right after
+// generate_deviso_listing_html succeeds. Builds the final full HTML
+// on-click (splice + wrap, see utils/dewisoTemplates.js) rather than ahead
+// of time, since there's nothing else to do with the payload until the
+// admin actually wants it.
+// ---------------------------------------------------------------------------
+
+function DevisoCopyButton({ payload, isDark }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const template = findDewisoTemplateById(payload?.templateId);
+    if (!template) return;
+    const html = buildDewisoFullHtmlForTemplate(template, {
+      title: payload.title,
+      description: payload.description,
+      images: payload.images,
+    });
+    try {
+      await navigator.clipboard.writeText(html);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard permission can be denied by the browser — fail silently,
+      // same as DewisoPage.jsx's own copy button does.
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+        isDark ? 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+      }`}
+    >
+      {copied ? <Check size={13} className="text-green-500" /> : <ClipboardCopy size={13} />}
+      {copied ? 'Kopyalandı!' : 'HTML-i kopyala'}
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Chat panel
 // ---------------------------------------------------------------------------
 
@@ -667,7 +711,26 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
       }
 
       if (result.status === 'error') throw new Error(result.error || 'Checkila köməkçisi uğursuz oldu');
-      setMessages((prev) => [...prev, { role: 'assistant', content: result.reply || 'Bağışlayın, cavab ala bilmədim.' }]);
+
+      // If the model called generate_deviso_listing_html and it actually
+      // succeeded (no "error" field on its result), attach that structured
+      // payload to this reply so the bubble below can render a "copy HTML"
+      // button — the backend tool itself returns only the scraped
+      // title/description/images (see mascotAgentService.js), the actual
+      // template splicing happens here, client-side, reusing the exact same
+      // template definitions DewisoPage.jsx itself uses.
+      const devisoAction = Array.isArray(result.actions)
+        ? [...result.actions].reverse().find((a) => a.tool === 'generate_deviso_listing_html' && a.result && !a.result.error)
+        : null;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: result.reply || 'Bağışlayın, cavab ala bilmədim.',
+          devisoHtml: devisoAction ? devisoAction.result : null,
+        },
+      ]);
     } catch (e) {
       setError(e?.response?.data?.error || e.message || 'Xəta baş verdi');
     } finally {
@@ -726,7 +789,8 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
                   : 'bg-slate-100 text-slate-800 rounded-bl-sm'
               }`}
             >
-              {m.content}
+              <div>{m.content}</div>
+              {m.devisoHtml && <DevisoCopyButton payload={m.devisoHtml} isDark={isDark} />}
             </div>
           </div>
         ))}
