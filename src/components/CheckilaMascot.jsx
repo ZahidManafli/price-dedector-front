@@ -724,6 +724,11 @@ const TOOL_REFRESH_EVENTS = {
   delete_listing: ['checkila:listingsChanged'],
   // Creates both a tracked Product row and a live eBay listing.
   list_on_checkila_smart: ['checkila:productsChanged', 'checkila:listingsChanged'],
+  get_manual_tracking_code: ['checkila:trackingChanged'],
+  convert_tracking_code: ['checkila:trackingChanged'],
+  set_amazon_tracking_link: ['checkila:trackingChanged'],
+  send_tracking_to_ebay: ['checkila:trackingChanged'],
+  delete_tracking: ['checkila:trackingChanged'],
 };
 
 function dispatchRefreshEventsForActions(actions) {

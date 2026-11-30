@@ -1636,6 +1636,18 @@ export default function TrackingPage() {
     loadOrderImages();
   }, []);
 
+  // The Checkila Mascot (globally mounted, components/CheckilaMascot.jsx)
+  // dispatches this after any chat tool call that actually mutates a
+  // tracking record, so this page reflects the change immediately — without
+  // it, an admin would only see the mascot's own change after manually
+  // reloading the page.
+  useEffect(() => {
+    const handler = () => loadTracked();
+    window.addEventListener('checkila:trackingChanged', handler);
+    return () => window.removeEventListener('checkila:trackingChanged', handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const accountFilterOptions = ebayAccounts
     .map((a) => ({
       id: a.id,
