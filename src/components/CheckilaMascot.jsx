@@ -995,6 +995,8 @@ const TOOL_REFRESH_EVENTS = {
   // Creates both a tracked Product row and a live eBay listing.
   list_on_checkila_smart: ['checkila:productsChanged', 'checkila:listingsChanged'],
   get_manual_tracking_code: ['checkila:trackingChanged'],
+  get_tracking: ['checkila:trackingChanged'],
+  update_labels: ['checkila:trackingChanged'],
   convert_tracking_code: ['checkila:trackingChanged'],
   set_amazon_tracking_link: ['checkila:trackingChanged'],
   send_tracking_to_ebay: ['checkila:trackingChanged'],
