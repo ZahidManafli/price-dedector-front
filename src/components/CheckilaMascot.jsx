@@ -11,9 +11,9 @@
 // change — run `npm install three` before this renders).
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import * as THREE from 'three';
-import { Send, X, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check } from 'lucide-react';
+import { Send, X, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check, ImageOff, ArrowUpRight } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { mascotAPI } from '../services/api';
 import { findDewisoTemplateById, buildDewisoFullHtmlForTemplate } from '../utils/dewisoTemplates';
@@ -947,6 +947,159 @@ function OrderBuyerCopyButton({ payload, isDark }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Result cards — shown under a chat bubble right after find_products,
+// find_listings, find_orders, or get_order_details returns at least one real
+// match (see the resultCards builders below ChatPanel). Each card gives a
+// thumbnail + a one-line summary + a "Bax" button that navigates straight to
+// that product/listing/order's own admin page and closes the floating chat
+// so the page is immediately visible, same as following a real link would
+// feel like. Capped at MAX_RESULT_CARDS so a big "list my products" answer
+// never turns into a wall of cards inside the narrow chat panel — the text
+// reply already covers the full list/count.
+// ---------------------------------------------------------------------------
+
+const MAX_RESULT_CARDS = 5;
+
+function ResultCardThumbnail({ src, isDark }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div
+        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${
+          isDark ? 'bg-slate-800 text-slate-600' : 'bg-slate-100 text-slate-400'
+        }`}
+      >
+        <ImageOff size={16} />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt=""
+      onError={() => setFailed(true)}
+      className="h-11 w-11 shrink-0 rounded-lg border border-black/5 object-cover"
+    />
+  );
+}
+
+function ResultCardList({ items, isDark, onNavigate }) {
+  // A card with no resolvable path (e.g. a listing with neither an eBay item
+  // id, sku, nor offer id) has nowhere to send the admin — drop it rather
+  // than render a dead "Bax" button.
+  const navigable = Array.isArray(items) ? items.filter((it) => it?.path) : [];
+  if (!navigable.length) return null;
+  const shown = navigable.slice(0, MAX_RESULT_CARDS);
+  const extra = navigable.length - shown.length;
+
+  return (
+    <div className="mt-2 space-y-1.5">
+      {shown.map((item) => (
+        <div
+          key={item.key}
+          className={`flex items-center gap-2.5 rounded-xl border p-2 ${
+            isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'
+          }`}
+        >
+          <ResultCardThumbnail src={item.image} isDark={isDark} />
+          <div className="min-w-0 flex-1">
+            <p className={`truncate text-xs font-medium ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>{item.title}</p>
+            {item.subtitle && (
+              <p className={`truncate text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{item.subtitle}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate(item.path)}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+              isDark
+                ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Bax <ArrowUpRight size={12} />
+          </button>
+        </div>
+      ))}
+      {extra > 0 && <p className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>+ {extra} daha...</p>}
+    </div>
+  );
+}
+
+function formatMoney(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? `$${n.toFixed(2)}` : null;
+}
+
+// Each builder turns one raw tool-result item into the common
+// {key, title, subtitle, image, path} shape ResultCardList renders — kept
+// here (not server-side) since route paths and display formatting are a
+// frontend concern, while the tool results themselves stay plain data.
+function pathTo(base, id) {
+  return `${base}/${encodeURIComponent(String(id))}`;
+}
+
+function productToCard(p) {
+  return {
+    key: `product-${p.id}`,
+    title: p.productName || p.amazonAsin || 'Məhsul',
+    subtitle: [
+      formatMoney(p.currentAmazonPrice) && `Amazon: ${formatMoney(p.currentAmazonPrice)}`,
+      formatMoney(p.currentEbayPrice) && `eBay: ${formatMoney(p.currentEbayPrice)}`,
+      p.profit != null && `Mənfəət: ${formatMoney(p.profit)}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    image: p.productImage || null,
+    path: pathTo('/product', p.id),
+  };
+}
+
+function listingToCard(it) {
+  // Same id priority as ListingsPage.jsx's own "open details" link
+  // (ebayListingId || internalSku || offerId) — legacyItemId alone can be
+  // null for an inventory-item-only listing that has no live eBay item id
+  // yet, which would otherwise build a broken /listings/null link.
+  const id = it.legacyItemId || it.sku || it.offerId;
+  return {
+    key: `listing-${id}`,
+    title: it.title || 'Listing',
+    subtitle: [formatMoney(it.price), it.quantity != null && `Stok: ${it.quantity}`, it.isDeadStock && '🧊 Donmuş']
+      .filter(Boolean)
+      .join(' · '),
+    image: it.imageUrl || null,
+    path: id ? pathTo('/listings', id) : null,
+  };
+}
+
+function orderToCard(o) {
+  const firstProduct = Array.isArray(o.products) ? o.products[0] : null;
+  return {
+    key: `order-${o.orderId}`,
+    title: o.buyerName || o.orderId,
+    subtitle: [firstProduct?.title, formatMoney(o.totalPaid)].filter(Boolean).join(' · '),
+    image: firstProduct?.imageUrl || null,
+    path: pathTo('/orders', o.orderId),
+  };
+}
+
+function orderDetailsToCard(payload) {
+  const firstProduct = Array.isArray(payload?.products) ? payload.products[0] : null;
+  return {
+    key: `order-details-${payload.orderId}`,
+    title: payload?.buyer?.ebayUsername || payload.orderId,
+    subtitle: [firstProduct?.title, payload?.profit?.netProfit != null && `Mənfəət: ${formatMoney(payload.profit.netProfit)}`]
+      .filter(Boolean)
+      .join(' · '),
+    // payload.imageUrl (not firstProduct.imageUrl) is the one with a
+    // listings-cache fallback already applied server-side — see
+    // get_order_details' primaryImageUrl in mascotAgentService.js.
+    image: payload?.imageUrl || firstProduct?.imageUrl || null,
+    path: pathTo('/orders', payload.orderId),
+  };
+}
+
 // Which window CustomEvent(s) (see ProductsPage.jsx / ListingsPage.jsx —
 // each registers its own listener and refetches its own data) to fire after
 // a tool call actually succeeds, so whichever of those pages happens to be
@@ -1015,6 +1168,15 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
   const scrollRef = useRef(null);
+  const navigate = useNavigate();
+
+  // A result card's "Bax" button takes the admin straight to that
+  // product/listing/order's own full page — closing the floating chat at
+  // the same time so it doesn't sit on top of the page it just opened.
+  const handleResultCardNavigate = (path) => {
+    onClose();
+    navigate(path);
+  };
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -1090,6 +1252,27 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
         ? [...result.actions].reverse().find((a) => a.tool === 'get_order_details' && a.result && !a.result.error)
         : null;
 
+      // Rich result cards (thumbnail + "Bax" button) for whichever of
+      // find_products/find_listings/find_orders/get_order_details actually
+      // ran this turn and returned at least one real match — see the
+      // productToCard/listingToCard/orderToCard/orderDetailsToCard builders
+      // above ChatPanel.
+      const findProductsAction = Array.isArray(result.actions)
+        ? [...result.actions].reverse().find((a) => a.tool === 'find_products' && a.result && !a.result.error)
+        : null;
+      const findListingsAction = Array.isArray(result.actions)
+        ? [...result.actions].reverse().find((a) => a.tool === 'find_listings' && a.result && !a.result.error)
+        : null;
+      const findOrdersAction = Array.isArray(result.actions)
+        ? [...result.actions].reverse().find((a) => a.tool === 'find_orders' && a.result && !a.result.error)
+        : null;
+      const resultCards = [
+        ...(Array.isArray(findProductsAction?.result?.products) ? findProductsAction.result.products.map(productToCard) : []),
+        ...(Array.isArray(findListingsAction?.result?.listings) ? findListingsAction.result.listings.map(listingToCard) : []),
+        ...(Array.isArray(findOrdersAction?.result?.orders) ? findOrdersAction.result.orders.map(orderToCard) : []),
+        ...(orderDetailsAction ? [orderDetailsToCard(orderDetailsAction.result)] : []),
+      ];
+
       const replyText = result.reply || 'Bağışlayın, cavab ala bilmədim.';
       setMessages((prev) => [
         ...prev,
@@ -1098,6 +1281,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
           content: replyText,
           devisoHtml: devisoAction ? devisoAction.result : null,
           orderDetails: orderDetailsAction ? orderDetailsAction.result : null,
+          resultCards,
         },
       ]);
     } catch (e) {
@@ -1162,6 +1346,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
               <div>{m.content}</div>
               {m.devisoHtml && <DevisoCopyButton payload={m.devisoHtml} isDark={isDark} />}
               {m.orderDetails && <OrderBuyerCopyButton payload={m.orderDetails} isDark={isDark} />}
+              <ResultCardList items={m.resultCards} isDark={isDark} onNavigate={handleResultCardNavigate} />
             </div>
           </div>
         ))}
