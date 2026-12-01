@@ -1144,6 +1144,40 @@ function orderDetailsToCard(payload) {
   };
 }
 
+// Turns one reply's raw tool-call actions (the SAME shape runMascotChat
+// returns, and the SAME shape now persisted to mascot_chat_messages —
+// see routes/mascot.js's saveChatMessage) into the rich-content fields a
+// chat message can carry: devisoHtml (the "copy HTML" button), orderDetails
+// (the "copy address" button), and resultCards (the image+fields+"Bax"
+// cards). Shared between the live reply path (ChatPanel's send()) and the
+// chat-history reload path (CheckilaMascot's history-load effect) so a page
+// refresh rebuilds the EXACT same rich content the admin saw live, instead
+// of silently losing it (actions used to only ever live in memory for the
+// lifetime of that one response).
+function buildMessageExtras(actions) {
+  const list = Array.isArray(actions) ? actions : [];
+  const findLastSuccess = (tool) => [...list].reverse().find((a) => a.tool === tool && a.result && !a.result.error);
+
+  const devisoAction = findLastSuccess('generate_deviso_listing_html');
+  const orderDetailsAction = findLastSuccess('get_order_details');
+  const findProductsAction = findLastSuccess('find_products');
+  const findListingsAction = findLastSuccess('find_listings');
+  const findOrdersAction = findLastSuccess('find_orders');
+
+  const resultCards = [
+    ...(Array.isArray(findProductsAction?.result?.products) ? findProductsAction.result.products.map(productToCard) : []),
+    ...(Array.isArray(findListingsAction?.result?.listings) ? findListingsAction.result.listings.map(listingToCard) : []),
+    ...(Array.isArray(findOrdersAction?.result?.orders) ? findOrdersAction.result.orders.map(orderToCard) : []),
+    ...(orderDetailsAction ? [orderDetailsToCard(orderDetailsAction.result)] : []),
+  ];
+
+  return {
+    devisoHtml: devisoAction ? devisoAction.result : null,
+    orderDetails: orderDetailsAction ? orderDetailsAction.result : null,
+    resultCards,
+  };
+}
+
 // Which window CustomEvent(s) (see ProductsPage.jsx / ListingsPage.jsx —
 // each registers its own listener and refetches its own data) to fire after
 // a tool call actually succeeds, so whichever of those pages happens to be
@@ -1279,43 +1313,11 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
         triggerMascotReaction(motionRef, allDestructive ? 'salute' : 'celebrate');
       }
 
-      // If the model called generate_deviso_listing_html and it actually
-      // succeeded (no "error" field on its result), attach that structured
-      // payload to this reply so the bubble below can render a "copy HTML"
-      // button — the backend tool itself returns only the scraped
-      // title/description/images (see mascotAgentService.js), the actual
-      // template splicing happens here, client-side, reusing the exact same
-      // template definitions DewisoPage.jsx itself uses.
-      const devisoAction = Array.isArray(result.actions)
-        ? [...result.actions].reverse().find((a) => a.tool === 'generate_deviso_listing_html' && a.result && !a.result.error)
-        : null;
-
-      // Same idea for get_order_details — attaches the buyer's shipTo so
-      // the bubble can offer the "copy address to extension" button.
-      const orderDetailsAction = Array.isArray(result.actions)
-        ? [...result.actions].reverse().find((a) => a.tool === 'get_order_details' && a.result && !a.result.error)
-        : null;
-
-      // Rich result cards (thumbnail + "Bax" button) for whichever of
-      // find_products/find_listings/find_orders/get_order_details actually
-      // ran this turn and returned at least one real match — see the
-      // productToCard/listingToCard/orderToCard/orderDetailsToCard builders
-      // above ChatPanel.
-      const findProductsAction = Array.isArray(result.actions)
-        ? [...result.actions].reverse().find((a) => a.tool === 'find_products' && a.result && !a.result.error)
-        : null;
-      const findListingsAction = Array.isArray(result.actions)
-        ? [...result.actions].reverse().find((a) => a.tool === 'find_listings' && a.result && !a.result.error)
-        : null;
-      const findOrdersAction = Array.isArray(result.actions)
-        ? [...result.actions].reverse().find((a) => a.tool === 'find_orders' && a.result && !a.result.error)
-        : null;
-      const resultCards = [
-        ...(Array.isArray(findProductsAction?.result?.products) ? findProductsAction.result.products.map(productToCard) : []),
-        ...(Array.isArray(findListingsAction?.result?.listings) ? findListingsAction.result.listings.map(listingToCard) : []),
-        ...(Array.isArray(findOrdersAction?.result?.orders) ? findOrdersAction.result.orders.map(orderToCard) : []),
-        ...(orderDetailsAction ? [orderDetailsToCard(orderDetailsAction.result)] : []),
-      ];
+      // devisoHtml (the "copy HTML" button), orderDetails (the "copy
+      // address" button), and resultCards (image+fields+"Bax" cards) — see
+      // buildMessageExtras, shared with the chat-history reload path so a
+      // refresh rebuilds the exact same rich content.
+      const { devisoHtml, orderDetails, resultCards } = buildMessageExtras(result.actions);
 
       const replyText = result.reply || 'Bağışlayın, cavab ala bilmədim.';
       setMessages((prev) => [
@@ -1323,8 +1325,8 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
         {
           role: 'assistant',
           content: replyText,
-          devisoHtml: devisoAction ? devisoAction.result : null,
-          orderDetails: orderDetailsAction ? orderDetailsAction.result : null,
+          devisoHtml,
+          orderDetails,
           resultCards,
         },
       ]);
@@ -1634,7 +1636,17 @@ export default function CheckilaMascot() {
       .then((res) => {
         const stored = res?.data?.messages;
         if (!cancelled && Array.isArray(stored) && stored.length) {
-          setChatMessages(stored.map(({ role, content }) => ({ role, content })));
+          // Rebuilds the exact same rich cards/copy-buttons the admin saw
+          // live, from the actions persisted alongside each reply (see
+          // routes/mascot.js's saveChatMessage) — without this, a refresh
+          // would silently drop every card back to a bare text bubble.
+          setChatMessages(
+            stored.map(({ role, content, actions }) => ({
+              role,
+              content,
+              ...(role === 'assistant' ? buildMessageExtras(actions) : {}),
+            }))
+          );
         }
       })
       .catch(() => {
