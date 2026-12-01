@@ -57,6 +57,7 @@ const DEFAULT_GREETING_MESSAGE = {
     '🧾 Orders — sifarişi tapmaq (tarix aralığına görə də), alıcının məlumatlarını göstərmək (kopyalama düyməsi ilə), qalan mənfəəti, eBay ödənişini və Amazon xərcini, izləmə kodunu, hansı məhsulun neçə ədəd alındığını və açıq case/inquiry-ləri söyləmək\n' +
     '🚚 Tracking — izləmə yazısını tapıb detallarına baxmaq, manual izləmə kodu yaratmaq, kodu çevirmək, Amazon izləmə linkini təyin etmək, kodu eBay-ə göndərmək və ya izləməni silmək\n' +
     '🧩 Dewiso şablonları — Amazon linkindən seçdiyiniz şablonla hazır eBay HTML-i yaratmaq və bir kliklə kopyalamaq\n' +
+    '🧮 Kalkulyator — "5 dollara aldığım məhsulu 4 faiz reklamla neçəyə satsam 1 dollar mənfəət qalar?" kimi fərziyə sualları\n' +
     '🔊 Cavablarımı səsli də dinləyə bilərsiniz — çatın yuxarısındakı səs ikonu ilə\n\n' +
     'Məsələn: "B0C7BKZ883 ASIN-li məhsulun Amazon qiymətini 19.99 et" və ya "bu həftə neçə sifariş olub?" yaza bilərsiniz. Nə köməklik edim?',
 };
