@@ -1240,6 +1240,10 @@ const DEFAULT_FLAVOR_LINES = [
   'Deyəsən bu gün formadayam, tez çatdım bura!',
   'Hər məhsulun öz hekayəsi var, {productName} da maraqlıdır.',
   'Bir az dincəlim, sonra davam edək.',
+  'Niyə kompüterlər heç vaxt ac qalmır? Çünki hər zaman bir "bayt" tapırlar 🍪',
+  'Mən robotam, amma zarafat etməyi də bacarıram — söz verirəm, ikisini qarışdırmaram 😄',
+  '{productName} haqqında zarafat etsəm pis olar, amma {profit}$ mənfəət barədə deyə bilərəm: pis deyil ha! 😄',
+  'Bəzən düşünürəm ki, mən də maaş almalıyam — sonra yadıma düşür ki, mən robotam 🤖',
 ];
 
 // Shown while pinned (no product row to reference, so no {productName}/
@@ -1263,6 +1267,9 @@ const GENERIC_FLAVOR_LINES = [
   'Mən həmişə buradayam, narahat olmayın.',
   'Bəzən susmaq da yaxşıdır, sadəcə burda olmaq kifayətdir.',
   'Checkila ailəsinin bir hissəsi olmaq xoşdur.',
+  'Bu gün güləsim gəlir, bilirsinizmi niyə? Çünki siz mənə baxırsınız 😄',
+  'Mən köməkçiyəm, amma gizli arzum stendap komediyaçı olmaqdır 😄',
+  'Sualınız yoxdursa, mən özümə sual verirəm: "niyə mən bura qədər gəldim?" 😄',
 ];
 
 function fillFlavorLine(template, { productName, profit }) {
