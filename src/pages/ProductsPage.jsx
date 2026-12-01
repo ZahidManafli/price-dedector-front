@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Bell, Check, ExternalLink, FileSpreadsheet,
   Grid3X3, List, MoreVertical, PackageCheck, PackageX, Pencil, Plus, RefreshCw, Search, Send, Settings, Trash2,
@@ -15,6 +15,7 @@ import TutorialVideoButton from '../components/TutorialVideoButton';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { buildAmazonProductUrl, calculateProfit, calculateRecommendedEbayPriceForMargin, formatCurrency } from '../utils/helpers';
+import { describeMascotFilter, matchesProductMascotFilter } from '../utils/mascotFilter';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -626,8 +627,38 @@ function ShippingInfoHistoryModal({ product, isDark, t, onClose }) {
 
 export default function ProductsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
   const { isDark } = useTheme();
+
+  // A filter the Checkila mascot applied (via navigate(..., { state })) when
+  // the admin clicked "Products səhifəsində hamısına bax" on a result that
+  // had more matches than the chat panel could show — see
+  // utils/mascotFilter.js and CheckilaMascot.jsx's buildMessageExtras. Query/
+  // sort are reapplied below via the SAME searchQuery/sortKey/sortDir state
+  // this page's own search box and sort dropdown use; profit range and
+  // Amazon stock status have no native control here, so those are applied
+  // as an extra filter pass (matchesProductMascotFilter) instead. Captured
+  // once on mount; the "X" in the banner below clears all of it.
+  const [mascotFilter, setMascotFilter] = useState(() =>
+    location.state?.mascotFilter?.source === 'products' ? location.state.mascotFilter : null
+  );
+
+  // Consume location.state once — otherwise a later refresh/back-navigation
+  // would silently reapply a filter the admin may have already cleared.
+  useEffect(() => {
+    if (location.state?.mascotFilter) {
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const clearMascotFilter = () => {
+    setMascotFilter(null);
+    setSearchQuery('');
+    setSortKey('createdAt');
+    setSortDir('desc');
+  };
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -641,12 +672,15 @@ export default function ProductsPage() {
   const [productFormJob, setProductFormJob] = useState(null); // { jobId, jobType, status, error } or null
   const [limits, setLimits] = useState(null);
   const [ebayFilter, setEbayFilter] = useState('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
+  // query/sortBy/sortOrder from a mascot filter prefill this page's OWN
+  // existing search box and sort dropdown — so arriving here looks exactly
+  // like the admin had set it up themselves, not a separate overlay.
+  const [searchQuery, setSearchQuery] = useState(() => mascotFilter?.args?.query || '');
 
   // New state
   const [viewMode, setViewMode] = useState(() => localStorage.getItem('products_view') || 'table');
-  const [sortKey, setSortKey] = useState('createdAt');
-  const [sortDir, setSortDir] = useState('desc');
+  const [sortKey, setSortKey] = useState(() => mascotFilter?.args?.sortBy || 'createdAt');
+  const [sortDir, setSortDir] = useState(() => mascotFilter?.args?.sortOrder || 'desc');
   const [sortDropOpen, setSortDropOpen] = useState(false);
   const [inlineEditId, setInlineEditId] = useState(null);
   const [inlineValues, setInlineValues] = useState({});
@@ -920,12 +954,18 @@ export default function ProductsPage() {
     });
 
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return accountFiltered;
-    return accountFiltered.filter((p) =>
-      [p?.productName, p?.title, p?.ebayItemId, p?.asin, p?.amazonAsin, p?.amazonASIN]
-        .filter(Boolean).some((v) => String(v).toLowerCase().includes(q))
-    );
-  }, [products, ebayAccounts, ebayFilter, searchQuery]);
+    const searchFiltered = !q
+      ? accountFiltered
+      : accountFiltered.filter((p) =>
+          [p?.productName, p?.title, p?.ebayItemId, p?.asin, p?.amazonAsin, p?.amazonASIN]
+            .filter(Boolean).some((v) => String(v).toLowerCase().includes(q))
+        );
+
+    // Profit range / Amazon stock status have no native control on this
+    // page — applied as an extra pass only when a mascot filter set them.
+    if (!mascotFilter) return searchFiltered;
+    return searchFiltered.filter((p) => matchesProductMascotFilter(p, mascotFilter.args || {}));
+  }, [products, ebayAccounts, ebayFilter, searchQuery, mascotFilter]);
 
   const sortedProducts = useMemo(() => {
     const arr = [...filteredProducts];
@@ -1072,6 +1112,22 @@ export default function ProductsPage() {
           </button>
         </div>
       </div>
+
+      {mascotFilter && (
+        <div className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 mb-4 text-sm ${
+          isDark ? 'border-blue-900 bg-blue-950/40 text-blue-200' : 'border-blue-200 bg-blue-50 text-blue-800'
+        }`}>
+          <span>🔎 Checkila köməkçisinin filteri tətbiq olunub: {describeMascotFilter('products', mascotFilter.args || {})}</span>
+          <button
+            type="button"
+            onClick={clearMascotFilter}
+            title="Filteri ləğv et"
+            className={`shrink-0 rounded-lg p-1 ${isDark ? 'hover:bg-blue-900/60' : 'hover:bg-blue-100'}`}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       {/* ── Toolbar ── */}
       <div className={`rounded-2xl border p-3 mb-5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center ${isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>

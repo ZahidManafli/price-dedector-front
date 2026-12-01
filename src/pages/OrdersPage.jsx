@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { ebayAPI, productAPI } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
@@ -17,6 +17,7 @@ import EbayAccountSwitcher from '../components/EbayAccountSwitcher';
 import TutorialVideoButton from '../components/TutorialVideoButton';
 import { profitAPI } from '../services/api';
 import { copyAddressToExtension } from '../utils/checkilaExtensionBridge';
+import { describeMascotFilter, matchesOrderMascotFilter } from '../utils/mascotFilter';
 
 const ORDERS_FILTER_STORAGE_KEY = 'checkila.ordersPage.filters.v1';
 const ORDERS_LISTINGS_STORAGE_KEY = 'checkila.ordersPage.listings.v1';
@@ -520,6 +521,25 @@ function SendToProfitCell({ order, matchedProduct, listingImageUrl, buyer, isDar
 
 export default function OrdersPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // A filter the Checkila mascot applied (via navigate(..., { state })) when
+  // the admin clicked "Orders səhifəsində hamısına bax" — see
+  // utils/mascotFilter.js and CheckilaMascot.jsx's buildMessageExtras. query
+  // reapplies via this page's OWN existing search box (below); dateFrom/
+  // dateTo have no native control here, so those are applied as an extra
+  // filter pass (matchesOrderMascotFilter) instead. Captured once on mount
+  // (taking priority over any locally-stored filter from a previous visit);
+  // the "X" in the banner below clears it.
+  const [mascotFilter, setMascotFilter] = useState(() =>
+    location.state?.mascotFilter?.source === 'orders' ? location.state.mascotFilter : null
+  );
+
+  useEffect(() => {
+    if (location.state?.mascotFilter) {
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // A custom plan may include Orders without Products / Listings. Calling those
   // APIs then returns 403 PLAN_TAB_ACCESS_DENIED, which the api.js interceptor
   // answers by redirecting to /dashboard — so the Orders page would never open.
@@ -573,12 +593,17 @@ export default function OrdersPage() {
   // Set of order IDs already added to the profit table
   const [profitOrderIds, setProfitOrderIds] = useState(() => new Set());
   const storedFilters = useMemo(() => readStoredOrdersFilters(), []);
-  const [query, setQuery] = useState(() => String(storedFilters.query || ''));
+  const [query, setQuery] = useState(() => mascotFilter?.args?.query ?? String(storedFilters.query || ''));
   const [fulfillmentFilter, setFulfillmentFilter] = useState(() => String(storedFilters.fulfillmentFilter || 'ALL'));
   const [paymentFilter, setPaymentFilter] = useState(() => String(storedFilters.paymentFilter || 'ALL'));
   const [sortKey, setSortKey] = useState(() => String(storedFilters.sortKey || 'creationDate'));
   const [sortDir, setSortDir] = useState(() => String(storedFilters.sortDir || 'desc'));
   const ordersRequestRef = useRef(0);
+
+  const clearMascotFilter = () => {
+    setMascotFilter(null);
+    setQuery('');
+  };
 
   // ── Message Panel state ───────────────────────────────────────────────────
   const [messagePanelOrder, setMessagePanelOrder] = useState(null);
@@ -608,7 +633,11 @@ export default function OrdersPage() {
       const matchFulfillment =
         fulfillmentFilter === 'ALL' || getDerivedShipmentStatus(order) === String(fulfillmentFilter || '').toUpperCase();
       const matchPayment = paymentFilter === 'ALL' || String(order?.orderPaymentStatus || '') === paymentFilter;
-      return matchQuery && matchFulfillment && matchPayment;
+      // Date range has no native control on this page — applied only when a
+      // mascot filter set one.
+      const matchMascotFilter =
+        !mascotFilter || matchesOrderMascotFilter(order, mascotFilter.args || {}, (o) => o?.creationDate);
+      return matchQuery && matchFulfillment && matchPayment && matchMascotFilter;
     });
     // When sorted by creationDate (the default), trust the backend order (newest-first).
     // The backend now always returns orders descending by creation date, so re-sorting
@@ -634,7 +663,7 @@ export default function OrdersPage() {
     };
     const sorted = [...base].sort(compare);
     return sortDir === 'desc' ? sorted.reverse() : sorted;
-  }, [orders, query, fulfillmentFilter, paymentFilter, sortKey, sortDir]);
+  }, [orders, query, fulfillmentFilter, paymentFilter, sortKey, sortDir, mascotFilter]);
   const onSort = (key) => {
     setSortKey((prev) => {
       if (prev === key) {
@@ -1167,6 +1196,22 @@ export default function OrdersPage() {
             )}
 
             <div className={`${card} overflow-hidden`}>
+              {mascotFilter && (
+                <div className={`flex items-center justify-between gap-3 border-b px-4 py-2.5 text-sm ${
+                  isDark ? 'border-slate-800 bg-blue-950/30 text-blue-200' : 'border-slate-100 bg-blue-50 text-blue-800'
+                }`}>
+                  <span>🔎 Checkila köməkçisinin filteri tətbiq olunub: {describeMascotFilter('orders', mascotFilter.args || {})}</span>
+                  <button
+                    type="button"
+                    onClick={clearMascotFilter}
+                    title="Filteri ləğv et"
+                    className={`shrink-0 rounded-lg p-1 ${isDark ? 'hover:bg-blue-900/60' : 'hover:bg-blue-100'}`}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+
               {/* Shipment tabs */}
               <div className={`flex gap-1 overflow-x-auto border-b px-4 pt-3 ${isDark ? 'border-slate-800' : 'border-slate-100'}`} role="tablist">
                 {shipmentTabs.map((tab) => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ebayAPI } from '../services/api';
 import Alert from '../components/Alert';
@@ -13,11 +13,31 @@ import ScheduledListingsPanel from '../components/ScheduledListingsPanel';
 import EbayAccountSwitcher from '../components/EbayAccountSwitcher';
 import TutorialVideoButton from '../components/TutorialVideoButton';
 import { useTheme } from '../context/ThemeContext';
+import { describeMascotFilter } from '../utils/mascotFilter';
 
 export default function ListingsPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isDark } = useTheme();
   const { t } = useTranslation();
+
+  // A filter the Checkila mascot applied (via navigate(..., { state })) when
+  // the admin clicked "Listings səhifəsində hamısına bax" — see
+  // utils/mascotFilter.js and CheckilaMascot.jsx's buildMessageExtras. Both
+  // query and onlyDeadStock map onto this page's OWN existing search box and
+  // "Dead stock" status tab, so arriving here looks exactly like the admin
+  // had set it up themselves. Captured once on mount; the "X" in the banner
+  // below clears both back to their defaults.
+  const [mascotFilter, setMascotFilter] = useState(() =>
+    location.state?.mascotFilter?.source === 'listings' ? location.state.mascotFilter : null
+  );
+
+  useEffect(() => {
+    if (location.state?.mascotFilter) {
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Core state ────────────────────────────────────────────────────────────
   const [loading, setLoading] = useState(true);
@@ -32,8 +52,15 @@ export default function ListingsPage() {
   const [page, setPage] = useState(0);
   const [limit] = useState(25);
   const [fetchingPage, setFetchingPage] = useState(false);
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ACTIVE');
+  const [query, setQuery] = useState(() => mascotFilter?.args?.query || '');
+  const [statusFilter, setStatusFilter] = useState(() => (mascotFilter?.args?.onlyDeadStock ? 'DEAD_STOCK' : 'ACTIVE'));
+
+  const clearMascotFilter = () => {
+    setMascotFilter(null);
+    setQuery('');
+    setStatusFilter('ACTIVE');
+  };
+
   const [sortKey, setSortKey] = useState('title');
   const [sortDir, setSortDir] = useState('asc');
   const [deletingListingId, setDeletingListingId] = useState('');
@@ -903,6 +930,22 @@ export default function ListingsPage() {
                   ) : null}
                 </label>
               </div>
+
+              {mascotFilter && (
+                <div className={`flex items-center justify-between gap-3 border-b px-4 py-2.5 text-sm ${
+                  isDark ? 'border-slate-800 bg-blue-950/30 text-blue-200' : 'border-slate-100 bg-blue-50 text-blue-800'
+                }`}>
+                  <span>🔎 Checkila köməkçisinin filteri tətbiq olunub: {describeMascotFilter('listings', mascotFilter.args || {})}</span>
+                  <button
+                    type="button"
+                    onClick={clearMascotFilter}
+                    title="Filteri ləğv et"
+                    className={`shrink-0 rounded-lg p-1 ${isDark ? 'hover:bg-blue-900/60' : 'hover:bg-blue-100'}`}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
 
               {/* Search */}
               <div className={`border-b px-4 py-3 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Truck, Loader2, ExternalLink, AlertTriangle, MessageSquare, X, Trash2, Search, Copy, Pencil, Smartphone, ChevronLeft, ChevronRight,
@@ -10,6 +10,7 @@ import Swal from 'sweetalert2';
 import { ebayAPI, settingsAPI, API_BASE_URL } from '../services/api';
 import { useTheme } from '../context/ThemeContext';
 import TutorialVideoButton from '../components/TutorialVideoButton';
+import { describeMascotFilter, matchesTrackingMascotFilter } from '../utils/mascotFilter';
 
 // Amazon's tracking-page URL structure — mirrors buildAmazonTrackingUrl in
 // backend-for-server/src/routes/ebay.js and extension/background.js. Always this
@@ -1456,6 +1457,29 @@ function MessageTemplatesSidebar({ isDark, onClose, ebayAccountId, accountLabel 
 export default function TrackingPage() {
   const { isDark } = useTheme();
   const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  // A filter the Checkila mascot applied (via navigate(..., { state })) when
+  // the admin clicked "Tracking səhifəsində bax" — see utils/mascotFilter.js
+  // and CheckilaMascot.jsx's buildMessageExtras. query reapplies via this
+  // page's OWN existing search box (below); onlyDelayed/deliveryIssueType
+  // have no native control here, so those are applied as an extra filter
+  // pass (matchesTrackingMascotFilter) instead. Captured once on mount; the
+  // "X" in the banner below clears both back to their defaults.
+  const [mascotFilter, setMascotFilter] = useState(() =>
+    location.state?.mascotFilter?.source === 'tracking' ? location.state.mascotFilter : null
+  );
+  useEffect(() => {
+    if (location.state?.mascotFilter) {
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const clearMascotFilter = () => {
+    setMascotFilter(null);
+    setSearchQuery('');
+  };
+
   const [activeTab, setActiveTab] = useState('tracked');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1467,7 +1491,7 @@ export default function TrackingPage() {
   const [ebayFilter, setEbayFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [messageSidebarOpen, setMessageSidebarOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => mascotFilter?.args?.query || '');
   const [trackingCredits, setTrackingCredits] = useState(null); // { limit, used, remaining } | null
   const [orderMetaByEbayOrderId, setOrderMetaByEbayOrderId] = useState({}); // ebayOrderId -> { imageUrl, title }
   const [showMobileTracker, setShowMobileTracker] = useState(false);
@@ -1694,6 +1718,12 @@ export default function TrackingPage() {
         return haystack.some((v) => v.includes(searchTerm));
       });
 
+  // onlyDelayed/deliveryIssueType have no native control on this page —
+  // applied as an extra pass only when a mascot filter set one.
+  const mascotFilteredRows = !mascotFilter
+    ? visibleRows
+    : visibleRows.filter((row) => matchesTrackingMascotFilter(row, mascotFilter.args || {}));
+
   const handleResolved = (id) => {
     setUnmatched((prev) => prev.filter((u) => u.id !== id));
     loadTracked();
@@ -1901,6 +1931,22 @@ export default function TrackingPage() {
 
           {activeTab === 'tracked' && (
             <>
+              {mascotFilter && (
+                <div className={`flex items-center justify-between gap-3 border-b px-4 py-2.5 text-sm ${
+                  isDark ? 'border-slate-800 bg-blue-950/30 text-blue-200' : 'border-slate-100 bg-blue-50 text-blue-800'
+                }`}>
+                  <span>🔎 Checkila köməkçisinin filteri tətbiq olunub: {describeMascotFilter('tracking', mascotFilter.args || {})}</span>
+                  <button
+                    type="button"
+                    onClick={clearMascotFilter}
+                    title="Filteri ləğv et"
+                    className={`shrink-0 rounded-lg p-1 ${isDark ? 'hover:bg-blue-900/60' : 'hover:bg-blue-100'}`}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
+
               {/* Toolbar */}
               <div className={`flex flex-wrap items-center gap-3 border-b px-4 py-3 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
                 <label className="relative min-w-[220px] flex-1">
@@ -1953,7 +1999,7 @@ export default function TrackingPage() {
                           <Loader2 className="mx-auto animate-spin text-indigo-500" size={24} />
                         </td>
                       </tr>
-                    ) : visibleRows.length === 0 ? (
+                    ) : mascotFilteredRows.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="px-4 py-16 text-center">
                           <div className="flex flex-col items-center">
@@ -1977,7 +2023,7 @@ export default function TrackingPage() {
                         </td>
                       </tr>
                     ) : (
-                      visibleRows.map((row) => {
+                      mascotFilteredRows.map((row) => {
                         const meta = orderMetaByEbayOrderId[row.ebayOrderId];
                         return (
                           <TrackedRow

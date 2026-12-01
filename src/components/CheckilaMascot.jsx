@@ -1044,18 +1044,43 @@ function hasNavigableResultCards(items) {
 }
 
 function ResultCardList({ items, isDark, onNavigate }) {
+  // Always capped to MAX_RESULT_CARDS — a big "list my products" answer
+  // never turns into a wall of cards in this narrow panel. Seeing the rest
+  // is MoreResultsLink's job (navigates to the real page with the same
+  // filter applied), not an inline expansion here.
   const navigable = getNavigableResultCards(items);
   if (!navigable.length) return null;
   const shown = navigable.slice(0, MAX_RESULT_CARDS);
-  const extra = navigable.length - shown.length;
 
   return (
     <div className="mt-2 space-y-1.5">
       {shown.map((item) => (
         <ResultCard key={item.key} item={item} isDark={isDark} onNavigate={onNavigate} />
       ))}
-      {extra > 0 && <p className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>+ {extra} daha...</p>}
     </div>
+  );
+}
+
+// A link line (not a card) offering to see the FULL, real result on its own
+// admin page — with the exact same filter the mascot used already applied
+// there (see utils/mascotFilter.js and each page's own "mascot filter"
+// banner + clear button). Shown whenever a tool call's match count exceeds
+// what the chat preview is showing (products/listings/orders) or whenever a
+// targeted tracking filter matched at least one row (tracking has no
+// per-item chat cards of its own to show in the first place).
+function MoreResultsLink({ link, isDark, onNavigate }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate(link.path, link.state)}
+      className={`mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+        isDark
+          ? 'border-blue-900 bg-blue-950/40 text-blue-300 hover:bg-blue-950/70'
+          : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+      }`}
+    >
+      {link.label} <ArrowUpRight size={12} />
+    </button>
   );
 }
 
@@ -1178,10 +1203,43 @@ function buildMessageExtras(actions) {
     ...(orderDetailsAction ? [orderDetailsToCard(orderDetailsAction.result)] : []),
   ];
 
+  // "See the rest on the real page" — the backend no longer caps a filtered
+  // find_products/find_listings/find_orders/find_tracking_entries query at
+  // some small number (see mascotAgentService.js), so the chat's own
+  // MAX_RESULT_CARDS preview is often only a fraction of the true match
+  // count. Rather than cramming every match into this narrow 370px panel,
+  // this hands the EXACT same filter/sort args the tool call used to the
+  // real Products/Listings/Orders/Tracking page (via navigate state — see
+  // utils/mascotFilter.js and each page's own "mascot filter" banner), which
+  // already has proper search/sort/pagination for however many there are.
+  const findTrackingAction = findLastSuccess('find_tracking_entries');
+  const moreLinks = [
+    !orderDetailsAction && findProductsAction && Array.isArray(findProductsAction.result?.products) && findProductsAction.result.products.length > MAX_RESULT_CARDS
+      ? { key: 'products', label: `Products səhifəsində hamısına bax (${findProductsAction.result.products.length})`, path: '/products', state: { mascotFilter: { source: 'products', args: findProductsAction.args || {} } } }
+      : null,
+    findListingsAction && Array.isArray(findListingsAction.result?.listings) && findListingsAction.result.listings.length > MAX_RESULT_CARDS
+      ? { key: 'listings', label: `Listings səhifəsində hamısına bax (${findListingsAction.result.listings.length})`, path: '/listings', state: { mascotFilter: { source: 'listings', args: findListingsAction.args || {} } } }
+      : null,
+    !orderDetailsAction && findOrdersAction && Array.isArray(findOrdersAction.result?.orders) && findOrdersAction.result.orders.length > MAX_RESULT_CARDS
+      ? { key: 'orders', label: `Orders səhifəsində hamısına bax (${findOrdersAction.result.orders.length})`, path: '/orders', state: { mascotFilter: { source: 'orders', args: findOrdersAction.args || {} } } }
+      : null,
+    // Tracking has no per-item chat cards (no dedicated detail page to link
+    // each row to) — offer the "view filtered on the real page" link
+    // whenever a targeted filter actually matched something, not just when
+    // the count is large, since that's the only way to SEE these results at
+    // all outside of chat.
+    findTrackingAction &&
+    (findTrackingAction.args?.onlyDelayed || findTrackingAction.args?.deliveryIssueType || findTrackingAction.args?.query) &&
+    Number(findTrackingAction.result?.count) > 0
+      ? { key: 'tracking', label: `Tracking səhifəsində bax (${findTrackingAction.result.count})`, path: '/tracking', state: { mascotFilter: { source: 'tracking', args: findTrackingAction.args || {} } } }
+      : null,
+  ].filter(Boolean);
+
   return {
     devisoHtml: devisoAction ? devisoAction.result : null,
     orderDetails: orderDetailsAction ? orderDetailsAction.result : null,
     resultCards,
+    moreLinks,
   };
 }
 
@@ -1255,12 +1313,14 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
   const scrollRef = useRef(null);
   const navigate = useNavigate();
 
-  // A result card's "Bax" button takes the admin straight to that
-  // product/listing/order's own full page — closing the floating chat at
-  // the same time so it doesn't sit on top of the page it just opened.
-  const handleResultCardNavigate = (path) => {
+  // A result card's "Bax" button (or a MoreResultsLink's "see all") takes
+  // the admin straight to that product/listing/order/tracking page — closing
+  // the floating chat at the same time so it doesn't sit on top of the page
+  // it just opened. `state`, when given, carries a mascotFilter (see
+  // utils/mascotFilter.js) the destination page picks up on mount.
+  const handleResultCardNavigate = (path, state) => {
     onClose();
-    navigate(path);
+    navigate(path, state ? { state } : undefined);
   };
 
   useEffect(() => {
@@ -1324,7 +1384,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
       // address" button), and resultCards (image+fields+"Bax" cards) — see
       // buildMessageExtras, shared with the chat-history reload path so a
       // refresh rebuilds the exact same rich content.
-      const { devisoHtml, orderDetails, resultCards } = buildMessageExtras(result.actions);
+      const { devisoHtml, orderDetails, resultCards, moreLinks } = buildMessageExtras(result.actions);
 
       const replyText = result.reply || 'Bağışlayın, cavab ala bilmədim.';
       setMessages((prev) => [
@@ -1335,6 +1395,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
           devisoHtml,
           orderDetails,
           resultCards,
+          moreLinks,
         },
       ]);
     } catch (e) {
@@ -1405,6 +1466,10 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
               {m.devisoHtml && <DevisoCopyButton payload={m.devisoHtml} isDark={isDark} />}
               {m.orderDetails && <OrderBuyerCopyButton payload={m.orderDetails} isDark={isDark} />}
               <ResultCardList items={m.resultCards} isDark={isDark} onNavigate={handleResultCardNavigate} />
+              {Array.isArray(m.moreLinks) &&
+                m.moreLinks.map((link) => (
+                  <MoreResultsLink key={link.key} link={link} isDark={isDark} onNavigate={handleResultCardNavigate} />
+                ))}
             </div>
           </div>
         ))}
