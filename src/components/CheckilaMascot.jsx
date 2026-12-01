@@ -13,7 +13,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import * as THREE from 'three';
-import { Send, X, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check, Volume2, VolumeX } from 'lucide-react';
+import { Send, X, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { mascotAPI } from '../services/api';
 import { findDewisoTemplateById, buildDewisoFullHtmlForTemplate } from '../utils/dewisoTemplates';
@@ -22,31 +22,6 @@ import { copyAddressToExtension } from '../utils/checkilaExtensionBridge';
 const WIDGET_SIZE = 150;
 const MARGIN = 16;
 const PIN_STORAGE_KEY = 'checkila.mascot.pinned';
-const VOICE_STORAGE_KEY = 'checkila.mascot.voiceEnabled';
-
-// Speaks the mascot's text reply aloud — purely client-side (the browser's
-// own SpeechSynthesis API), no backend/API cost. No browser ships a real
-// Azerbaijani voice in practice, so this prefers one if it somehow exists,
-// then falls back to Turkish — the closest-sounding option (shared Turkic
-// phonetics/vowel harmony), far more natural for reading Azerbaijani text
-// than an English voice would be.
-function speakMascotReply(text) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
-  try {
-    window.speechSynthesis.cancel(); // don't overlap with whatever was still speaking
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    const voice =
-      voices.find((v) => /^az/i.test(v.lang)) ||
-      voices.find((v) => /^tr/i.test(v.lang)) ||
-      null;
-    if (voice) utterance.voice = voice;
-    utterance.lang = voice?.lang || 'tr-TR';
-    window.speechSynthesis.speak(utterance);
-  } catch {
-    // Best-effort only — speech synthesis isn't available/supported everywhere.
-  }
-}
 
 const DEFAULT_GREETING_MESSAGE = {
   role: 'assistant',
@@ -57,8 +32,7 @@ const DEFAULT_GREETING_MESSAGE = {
     '🧾 Orders — sifarişi tapmaq (tarix aralığına görə də), alıcının məlumatlarını göstərmək (kopyalama düyməsi ilə), qalan mənfəəti, eBay ödənişini və Amazon xərcini, izləmə kodunu, hansı məhsulun neçə ədəd alındığını və açıq case/inquiry-ləri söyləmək\n' +
     '🚚 Tracking — izləmə yazısını tapıb detallarına baxmaq, manual izləmə kodu yaratmaq, kodu çevirmək, Amazon izləmə linkini təyin etmək, kodu eBay-ə göndərmək və ya izləməni silmək\n' +
     '🧩 Dewiso şablonları — Amazon linkindən seçdiyiniz şablonla hazır eBay HTML-i yaratmaq və bir kliklə kopyalamaq\n' +
-    '🧮 Kalkulyator — "5 dollara aldığım məhsulu 4 faiz reklamla neçəyə satsam 1 dollar mənfəət qalar?" kimi fərziyə sualları\n' +
-    '🔊 Cavablarımı səsli də dinləyə bilərsiniz — çatın yuxarısındakı səs ikonu ilə\n\n' +
+    '🧮 Kalkulyator — "5 dollara aldığım məhsulu 4 faiz reklamla neçəyə satsam 1 dollar mənfəət qalar?" kimi fərziyə sualları\n\n' +
     'Məsələn: "B0C7BKZ883 ASIN-li məhsulun Amazon qiymətini 19.99 et" və ya "bu həftə neçə sifariş olub?" yaza bilərsiniz. Nə köməklik edim?',
 };
 
@@ -1036,36 +1010,11 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
-  const [voiceEnabled, setVoiceEnabled] = useState(() => {
-    try {
-      return localStorage.getItem(VOICE_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
   const scrollRef = useRef(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, sending]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(VOICE_STORAGE_KEY, voiceEnabled ? '1' : '0');
-    } catch {
-      // Best-effort only.
-    }
-    if (!voiceEnabled && typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
-  }, [voiceEnabled]);
-
-  // Stop any speech still playing once the chat panel itself closes/unmounts.
-  useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
-    };
-  }, []);
 
   const send = async () => {
     const text = input.trim();
@@ -1147,7 +1096,6 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
           orderDetails: orderDetailsAction ? orderDetailsAction.result : null,
         },
       ]);
-      if (voiceEnabled) speakMascotReply(replyText);
     } catch (e) {
       setError(e?.response?.data?.error || e.message || 'Xəta baş verdi');
       triggerMascotReaction(motionRef, 'confused');
@@ -1183,21 +1131,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
         </div>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setVoiceEnabled((v) => !v)}
-            title={voiceEnabled ? 'Səsli cavab: aktiv (söndürmək üçün klikləyin)' : 'Səsli cavab: deaktiv (aktiv etmək üçün klikləyin)'}
-            className={`p-1 rounded-lg ${
-              voiceEnabled
-                ? isDark ? 'text-blue-400 hover:bg-slate-800' : 'text-blue-600 hover:bg-slate-100'
-                : isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'
-            }`}
-          >
-            {voiceEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-          </button>
-          <button
-            onClick={() => {
-              if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
-              onReset();
-            }}
+            onClick={onReset}
             title="Söhbəti təmizlə"
             className={`p-1 rounded-lg ${isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'}`}
           >
