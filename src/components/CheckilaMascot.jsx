@@ -1030,11 +1030,21 @@ function ResultCard({ item, isDark, onNavigate }) {
   );
 }
 
+// A card with no resolvable path (e.g. a listing with neither an eBay item
+// id, sku, nor offer id) has nowhere to send the admin — drop it rather than
+// render a dead "Bax" button. Shared between ResultCardList itself and the
+// message bubble's own "do I even have a card to show" check (see
+// hasNavigableResultCards below) so both agree on exactly the same set.
+function getNavigableResultCards(items) {
+  return Array.isArray(items) ? items.filter((it) => it?.path) : [];
+}
+
+function hasNavigableResultCards(items) {
+  return getNavigableResultCards(items).length > 0;
+}
+
 function ResultCardList({ items, isDark, onNavigate }) {
-  // A card with no resolvable path (e.g. a listing with neither an eBay item
-  // id, sku, nor offer id) has nowhere to send the admin — drop it rather
-  // than render a dead "Bax" button.
-  const navigable = Array.isArray(items) ? items.filter((it) => it?.path) : [];
+  const navigable = getNavigableResultCards(items);
   if (!navigable.length) return null;
   const shown = navigable.slice(0, MAX_RESULT_CARDS);
   const extra = navigable.length - shown.length;
@@ -1377,7 +1387,12 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
                   : 'bg-slate-100 text-slate-800 rounded-bl-sm'
               }`}
             >
-              <div>{m.content}</div>
+              {/* When a result card is showing, it already carries every
+                  field the text reply would otherwise restate — the admin
+                  asked for just the card, not both, so skip the text bubble
+                  content entirely in that case (the card itself always
+                  renders below, regardless). */}
+              {!hasNavigableResultCards(m.resultCards) && <div>{m.content}</div>}
               {m.devisoHtml && <DevisoCopyButton payload={m.devisoHtml} isDark={isDark} />}
               {m.orderDetails && <OrderBuyerCopyButton payload={m.orderDetails} isDark={isDark} />}
               <ResultCardList items={m.resultCards} isDark={isDark} onNavigate={handleResultCardNavigate} />
