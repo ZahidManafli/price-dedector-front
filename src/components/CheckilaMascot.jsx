@@ -950,13 +950,19 @@ function OrderBuyerCopyButton({ payload, isDark }) {
 // ---------------------------------------------------------------------------
 // Result cards — shown under a chat bubble right after find_products,
 // find_listings, find_orders, or get_order_details returns at least one real
-// match (see the resultCards builders below ChatPanel). Each card gives a
-// thumbnail + a one-line summary + a "Bax" button that navigates straight to
-// that product/listing/order's own admin page and closes the floating chat
-// so the page is immediately visible, same as following a real link would
-// feel like. Capped at MAX_RESULT_CARDS so a big "list my products" answer
-// never turns into a wall of cards inside the narrow chat panel — the text
-// reply already covers the full list/count.
+// match (see the resultCards builders below ChatPanel). Each card is a full
+// mini info-panel — thumbnail, title, and every key field (ASIN/eBay ID,
+// prices, profit, stock, buyer, etc.) laid out as proper label/value pairs —
+// plus a "Bax" button that navigates straight to that product/listing/
+// order's own admin page and closes the floating chat so the page is
+// immediately visible. This is deliberately the ONLY place these fields are
+// shown: the system prompt tells the model not to also spell them out as
+// text (see REPLY FORMAT in buildSystemPrompt), since a plain-text chat
+// bubble can't render a markdown image link or bold labels anyway — it was
+// rendering the raw "**ASIN:**"/"![img](url)" syntax literally. Capped at
+// MAX_RESULT_CARDS so a big "list my products" answer never turns into a
+// wall of cards inside the narrow chat panel — the text reply already covers
+// the full list/count.
 // ---------------------------------------------------------------------------
 
 const MAX_RESULT_CARDS = 5;
@@ -966,11 +972,11 @@ function ResultCardThumbnail({ src, isDark }) {
   if (!src || failed) {
     return (
       <div
-        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${
+        className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-lg ${
           isDark ? 'bg-slate-800 text-slate-600' : 'bg-slate-100 text-slate-400'
         }`}
       >
-        <ImageOff size={16} />
+        <ImageOff size={18} />
       </div>
     );
   }
@@ -979,8 +985,48 @@ function ResultCardThumbnail({ src, isDark }) {
       src={src}
       alt=""
       onError={() => setFailed(true)}
-      className="h-11 w-11 shrink-0 rounded-lg border border-black/5 object-cover"
+      className="h-14 w-14 shrink-0 rounded-lg border border-black/5 object-cover"
     />
+  );
+}
+
+function ResultCard({ item, isDark, onNavigate }) {
+  return (
+    <div
+      className={`rounded-xl border p-2.5 ${isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'}`}
+    >
+      <div className="flex items-start gap-2.5">
+        <ResultCardThumbnail src={item.image} isDark={isDark} />
+        <div className="min-w-0 flex-1">
+          <p className={`text-xs font-semibold leading-snug ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>
+            {item.title}
+          </p>
+          {Array.isArray(item.fields) && item.fields.length > 0 && (
+            <dl className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5">
+              {item.fields.map((f) => (
+                <div key={f.label} className="flex items-baseline gap-1 min-w-0">
+                  <dt className={`shrink-0 text-[10px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{f.label}:</dt>
+                  <dd className={`truncate text-[11px] font-medium ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                    {f.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => onNavigate(item.path)}
+        className={`mt-2 inline-flex w-full items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+          isDark
+            ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+            : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+        }`}
+      >
+        Bax <ArrowUpRight size={12} />
+      </button>
+    </div>
   );
 }
 
@@ -996,31 +1042,7 @@ function ResultCardList({ items, isDark, onNavigate }) {
   return (
     <div className="mt-2 space-y-1.5">
       {shown.map((item) => (
-        <div
-          key={item.key}
-          className={`flex items-center gap-2.5 rounded-xl border p-2 ${
-            isDark ? 'border-slate-700 bg-slate-900' : 'border-slate-200 bg-white'
-          }`}
-        >
-          <ResultCardThumbnail src={item.image} isDark={isDark} />
-          <div className="min-w-0 flex-1">
-            <p className={`truncate text-xs font-medium ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>{item.title}</p>
-            {item.subtitle && (
-              <p className={`truncate text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{item.subtitle}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate(item.path)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
-              isDark
-                ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            Bax <ArrowUpRight size={12} />
-          </button>
-        </div>
+        <ResultCard key={item.key} item={item} isDark={isDark} onNavigate={onNavigate} />
       ))}
       {extra > 0 && <p className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>+ {extra} daha...</p>}
     </div>
@@ -1033,9 +1055,10 @@ function formatMoney(value) {
 }
 
 // Each builder turns one raw tool-result item into the common
-// {key, title, subtitle, image, path} shape ResultCardList renders — kept
-// here (not server-side) since route paths and display formatting are a
-// frontend concern, while the tool results themselves stay plain data.
+// {key, title, image, path, fields: [{label, value}]} shape ResultCardList
+// renders — kept here (not server-side) since route paths and display
+// formatting are a frontend concern, while the tool results themselves stay
+// plain data.
 function pathTo(base, id) {
   return `${base}/${encodeURIComponent(String(id))}`;
 }
@@ -1044,15 +1067,15 @@ function productToCard(p) {
   return {
     key: `product-${p.id}`,
     title: p.productName || p.amazonAsin || 'Məhsul',
-    subtitle: [
-      formatMoney(p.currentAmazonPrice) && `Amazon: ${formatMoney(p.currentAmazonPrice)}`,
-      formatMoney(p.currentEbayPrice) && `eBay: ${formatMoney(p.currentEbayPrice)}`,
-      p.profit != null && `Mənfəət: ${formatMoney(p.profit)}`,
-    ]
-      .filter(Boolean)
-      .join(' · '),
     image: p.productImage || null,
     path: pathTo('/product', p.id),
+    fields: [
+      p.amazonAsin && { label: 'ASIN', value: p.amazonAsin },
+      p.ebayItemId && { label: 'eBay ID', value: p.ebayItemId },
+      formatMoney(p.currentAmazonPrice) && { label: 'Amazon', value: formatMoney(p.currentAmazonPrice) },
+      formatMoney(p.currentEbayPrice) && { label: 'eBay', value: formatMoney(p.currentEbayPrice) },
+      p.profit != null && { label: 'Profit', value: formatMoney(p.profit) },
+    ].filter(Boolean),
   };
 }
 
@@ -1065,11 +1088,14 @@ function listingToCard(it) {
   return {
     key: `listing-${id}`,
     title: it.title || 'Listing',
-    subtitle: [formatMoney(it.price), it.quantity != null && `Stok: ${it.quantity}`, it.isDeadStock && '🧊 Donmuş']
-      .filter(Boolean)
-      .join(' · '),
     image: it.imageUrl || null,
     path: id ? pathTo('/listings', id) : null,
+    fields: [
+      it.legacyItemId && { label: 'eBay ID', value: it.legacyItemId },
+      formatMoney(it.price) && { label: 'Qiymət', value: formatMoney(it.price) },
+      it.quantity != null && { label: 'Stok', value: String(it.quantity) },
+      it.isDeadStock && { label: 'Status', value: '🧊 Donmuş' },
+    ].filter(Boolean),
   };
 }
 
@@ -1077,10 +1103,14 @@ function orderToCard(o) {
   const firstProduct = Array.isArray(o.products) ? o.products[0] : null;
   return {
     key: `order-${o.orderId}`,
-    title: o.buyerName || o.orderId,
-    subtitle: [firstProduct?.title, formatMoney(o.totalPaid)].filter(Boolean).join(' · '),
+    title: firstProduct?.title || o.buyerName || o.orderId,
     image: firstProduct?.imageUrl || null,
     path: pathTo('/orders', o.orderId),
+    fields: [
+      { label: 'Sifariş ID', value: o.orderId },
+      o.buyerName && { label: 'Alıcı', value: o.buyerName },
+      formatMoney(o.totalPaid) && { label: 'Ödənilib', value: formatMoney(o.totalPaid) },
+    ].filter(Boolean),
   };
 }
 
@@ -1088,15 +1118,19 @@ function orderDetailsToCard(payload) {
   const firstProduct = Array.isArray(payload?.products) ? payload.products[0] : null;
   return {
     key: `order-details-${payload.orderId}`,
-    title: payload?.buyer?.ebayUsername || payload.orderId,
-    subtitle: [firstProduct?.title, payload?.profit?.netProfit != null && `Mənfəət: ${formatMoney(payload.profit.netProfit)}`]
-      .filter(Boolean)
-      .join(' · '),
+    title: firstProduct?.title || payload?.buyer?.ebayUsername || payload.orderId,
     // payload.imageUrl (not firstProduct.imageUrl) is the one with a
     // listings-cache fallback already applied server-side — see
     // get_order_details' primaryImageUrl in mascotAgentService.js.
     image: payload?.imageUrl || firstProduct?.imageUrl || null,
     path: pathTo('/orders', payload.orderId),
+    fields: [
+      { label: 'Sifariş ID', value: payload.orderId },
+      payload?.buyer?.ebayUsername && { label: 'Alıcı', value: payload.buyer.ebayUsername },
+      formatMoney(payload?.profit?.amazonPrice) && { label: 'Amazon xərci', value: formatMoney(payload.profit.amazonPrice) },
+      formatMoney(payload?.profit?.ebayPayout) && { label: 'eBay ödənişi', value: formatMoney(payload.profit.ebayPayout) },
+      payload?.profit?.netProfit != null && { label: 'Mənfəət', value: formatMoney(payload.profit.netProfit) },
+    ].filter(Boolean),
   };
 }
 
