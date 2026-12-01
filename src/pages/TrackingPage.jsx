@@ -1464,17 +1464,9 @@ export default function TrackingPage() {
   // and CheckilaMascot.jsx's buildMessageExtras. query reapplies via this
   // page's OWN existing search box (below); onlyDelayed/deliveryIssueType
   // have no native control here, so those are applied as an extra filter
-  // pass (matchesTrackingMascotFilter) instead. Captured once on mount; the
-  // "X" in the banner below clears both back to their defaults.
-  const [mascotFilter, setMascotFilter] = useState(() =>
-    location.state?.mascotFilter?.source === 'tracking' ? location.state.mascotFilter : null
-  );
-  useEffect(() => {
-    if (location.state?.mascotFilter) {
-      navigate(location.pathname, { replace: true, state: {} });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // pass (matchesTrackingMascotFilter) instead. The "X" in the banner below
+  // clears both back to their defaults.
+  const [mascotFilter, setMascotFilter] = useState(null);
   const clearMascotFilter = () => {
     setMascotFilter(null);
     setSearchQuery('');
@@ -1491,8 +1483,24 @@ export default function TrackingPage() {
   const [ebayFilter, setEbayFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [messageSidebarOpen, setMessageSidebarOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(() => mascotFilter?.args?.query || '');
+  const [searchQuery, setSearchQuery] = useState('');
   const [trackingCredits, setTrackingCredits] = useState(null); // { limit, used, remaining } | null
+
+  // Reacts to EVERY navigation that carries a mascotFilter, not just the
+  // very first mount — clicking "Tracking səhifəsində bax" while ALREADY on
+  // this page doesn't remount it (same route, same component instance), so
+  // a mount-only effect/lazy initializer would silently miss it.
+  // location.state is cleared right after being read so a later refresh/
+  // back-navigation never reapplies a stale filter.
+  useEffect(() => {
+    const incoming = location.state?.mascotFilter;
+    if (incoming?.source === 'tracking') {
+      setMascotFilter(incoming);
+      setSearchQuery(incoming.args?.query || '');
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
   const [orderMetaByEbayOrderId, setOrderMetaByEbayOrderId] = useState({}); // ebayOrderId -> { imageUrl, title }
   const [showMobileTracker, setShowMobileTracker] = useState(false);
   // "Change only TBA": only Amazon TBA codes go through Aquiline; USPS/UPS/FedEx

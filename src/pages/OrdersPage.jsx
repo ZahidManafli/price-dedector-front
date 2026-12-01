@@ -527,19 +527,9 @@ export default function OrdersPage() {
   // utils/mascotFilter.js and CheckilaMascot.jsx's buildMessageExtras. query
   // reapplies via this page's OWN existing search box (below); dateFrom/
   // dateTo have no native control here, so those are applied as an extra
-  // filter pass (matchesOrderMascotFilter) instead. Captured once on mount
-  // (taking priority over any locally-stored filter from a previous visit);
-  // the "X" in the banner below clears it.
-  const [mascotFilter, setMascotFilter] = useState(() =>
-    location.state?.mascotFilter?.source === 'orders' ? location.state.mascotFilter : null
-  );
-
-  useEffect(() => {
-    if (location.state?.mascotFilter) {
-      navigate(location.pathname, { replace: true, state: {} });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // filter pass (matchesOrderMascotFilter) instead. The "X" in the banner
+  // below clears it.
+  const [mascotFilter, setMascotFilter] = useState(null);
   // A custom plan may include Orders without Products / Listings. Calling those
   // APIs then returns 403 PLAN_TAB_ACCESS_DENIED, which the api.js interceptor
   // answers by redirecting to /dashboard — so the Orders page would never open.
@@ -593,12 +583,29 @@ export default function OrdersPage() {
   // Set of order IDs already added to the profit table
   const [profitOrderIds, setProfitOrderIds] = useState(() => new Set());
   const storedFilters = useMemo(() => readStoredOrdersFilters(), []);
-  const [query, setQuery] = useState(() => mascotFilter?.args?.query ?? String(storedFilters.query || ''));
+  const [query, setQuery] = useState(() => String(storedFilters.query || ''));
   const [fulfillmentFilter, setFulfillmentFilter] = useState(() => String(storedFilters.fulfillmentFilter || 'ALL'));
   const [paymentFilter, setPaymentFilter] = useState(() => String(storedFilters.paymentFilter || 'ALL'));
   const [sortKey, setSortKey] = useState(() => String(storedFilters.sortKey || 'creationDate'));
   const [sortDir, setSortDir] = useState(() => String(storedFilters.sortDir || 'desc'));
   const ordersRequestRef = useRef(0);
+
+  // Reacts to EVERY navigation that carries a mascotFilter, not just the
+  // very first mount — clicking "Orders səhifəsində hamısına bax" while
+  // ALREADY on this page doesn't remount it (same route, same component
+  // instance), so a mount-only effect/lazy initializer would silently miss
+  // it. Takes priority over any locally-stored filter from a previous visit.
+  // location.state is cleared right after being read so a later refresh/
+  // back-navigation never reapplies a stale filter.
+  useEffect(() => {
+    const incoming = location.state?.mascotFilter;
+    if (incoming?.source === 'orders') {
+      setMascotFilter(incoming);
+      setQuery(incoming.args?.query || '');
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
 
   const clearMascotFilter = () => {
     setMascotFilter(null);

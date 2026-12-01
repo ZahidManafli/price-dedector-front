@@ -26,18 +26,9 @@ export default function ListingsPage() {
   // utils/mascotFilter.js and CheckilaMascot.jsx's buildMessageExtras. Both
   // query and onlyDeadStock map onto this page's OWN existing search box and
   // "Dead stock" status tab, so arriving here looks exactly like the admin
-  // had set it up themselves. Captured once on mount; the "X" in the banner
-  // below clears both back to their defaults.
-  const [mascotFilter, setMascotFilter] = useState(() =>
-    location.state?.mascotFilter?.source === 'listings' ? location.state.mascotFilter : null
-  );
-
-  useEffect(() => {
-    if (location.state?.mascotFilter) {
-      navigate(location.pathname, { replace: true, state: {} });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // had set it up themselves. The "X" in the banner below clears both back
+  // to their defaults.
+  const [mascotFilter, setMascotFilter] = useState(null);
 
   // ── Core state ────────────────────────────────────────────────────────────
   const [loading, setLoading] = useState(true);
@@ -52,8 +43,25 @@ export default function ListingsPage() {
   const [page, setPage] = useState(0);
   const [limit] = useState(25);
   const [fetchingPage, setFetchingPage] = useState(false);
-  const [query, setQuery] = useState(() => mascotFilter?.args?.query || '');
-  const [statusFilter, setStatusFilter] = useState(() => (mascotFilter?.args?.onlyDeadStock ? 'DEAD_STOCK' : 'ACTIVE'));
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ACTIVE');
+
+  // Reacts to EVERY navigation that carries a mascotFilter, not just the
+  // very first mount — clicking "Listings səhifəsində hamısına bax" while
+  // ALREADY on this page doesn't remount it (same route, same component
+  // instance), so a mount-only effect/lazy initializer would silently miss
+  // it. location.state is cleared right after being read so a later
+  // refresh/back-navigation never reapplies a stale filter.
+  useEffect(() => {
+    const incoming = location.state?.mascotFilter;
+    if (incoming?.source === 'listings') {
+      setMascotFilter(incoming);
+      setQuery(incoming.args?.query || '');
+      setStatusFilter(incoming.args?.onlyDeadStock ? 'DEAD_STOCK' : 'ACTIVE');
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
 
   const clearMascotFilter = () => {
     setMascotFilter(null);

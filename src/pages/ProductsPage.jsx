@@ -638,20 +638,8 @@ export default function ProductsPage() {
   // sort are reapplied below via the SAME searchQuery/sortKey/sortDir state
   // this page's own search box and sort dropdown use; profit range and
   // Amazon stock status have no native control here, so those are applied
-  // as an extra filter pass (matchesProductMascotFilter) instead. Captured
-  // once on mount; the "X" in the banner below clears all of it.
-  const [mascotFilter, setMascotFilter] = useState(() =>
-    location.state?.mascotFilter?.source === 'products' ? location.state.mascotFilter : null
-  );
-
-  // Consume location.state once — otherwise a later refresh/back-navigation
-  // would silently reapply a filter the admin may have already cleared.
-  useEffect(() => {
-    if (location.state?.mascotFilter) {
-      navigate(location.pathname, { replace: true, state: {} });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // as an extra filter pass (matchesProductMascotFilter) instead.
+  const [mascotFilter, setMascotFilter] = useState(null);
 
   const clearMascotFilter = () => {
     setMascotFilter(null);
@@ -672,15 +660,31 @@ export default function ProductsPage() {
   const [productFormJob, setProductFormJob] = useState(null); // { jobId, jobType, status, error } or null
   const [limits, setLimits] = useState(null);
   const [ebayFilter, setEbayFilter] = useState('ALL');
-  // query/sortBy/sortOrder from a mascot filter prefill this page's OWN
-  // existing search box and sort dropdown — so arriving here looks exactly
-  // like the admin had set it up themselves, not a separate overlay.
-  const [searchQuery, setSearchQuery] = useState(() => mascotFilter?.args?.query || '');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // New state
   const [viewMode, setViewMode] = useState(() => localStorage.getItem('products_view') || 'table');
-  const [sortKey, setSortKey] = useState(() => mascotFilter?.args?.sortBy || 'createdAt');
-  const [sortDir, setSortDir] = useState(() => mascotFilter?.args?.sortOrder || 'desc');
+  const [sortKey, setSortKey] = useState('createdAt');
+  const [sortDir, setSortDir] = useState('desc');
+
+  // Reacts to EVERY navigation that carries a mascotFilter, not just the
+  // very first mount — clicking "Products səhifəsində hamısına bax" while
+  // ALREADY on this page doesn't remount it (same route, same component
+  // instance), so a mount-only effect/lazy initializer would silently miss
+  // it. location.state is cleared right after being read so a later
+  // refresh/back-navigation never reapplies a stale filter.
+  useEffect(() => {
+    const incoming = location.state?.mascotFilter;
+    if (incoming?.source === 'products') {
+      setMascotFilter(incoming);
+      setSearchQuery(incoming.args?.query || '');
+      setSortKey(incoming.args?.sortBy || 'createdAt');
+      setSortDir(incoming.args?.sortOrder || 'desc');
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
+
   const [sortDropOpen, setSortDropOpen] = useState(false);
   const [inlineEditId, setInlineEditId] = useState(null);
   const [inlineValues, setInlineValues] = useState({});
