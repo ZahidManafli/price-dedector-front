@@ -13,7 +13,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import * as THREE from 'three';
-import { Send, X, Loader2, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check, Volume2, VolumeX } from 'lucide-react';
+import { Send, X, Sparkles, Pin, PinOff, Trash2, ClipboardCopy, Check, Volume2, VolumeX } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { mascotAPI } from '../services/api';
 import { findDewisoTemplateById, buildDewisoFullHtmlForTemplate } from '../utils/dewisoTemplates';
@@ -51,15 +51,14 @@ function speakMascotReply(text) {
 const DEFAULT_GREETING_MESSAGE = {
   role: 'assistant',
   content:
-    'Salam! Mən Checkila-yam 👋 Sizə Products üzərində real əməliyyatları sözlə etməkdə kömək edə bilərəm:\n\n' +
-    '• Məhsul axtarmaq (ASIN / eBay ID / ad ilə)\n' +
-    '• Amazon və ya eBay qiymətini dəyişmək\n' +
-    '• Marja (margin) rejimi təyin etmək\n' +
-    '• Reklam faizini (ad rate) dəyişmək\n' +
-    '• Yoxlama tənzimləmələrini aç/bağlamaq\n' +
-    '• Yeni məhsul izləməyə qoşmaq\n' +
-    '• ASIN-i Checkila Smart ilə birbaşa eBay-ə canlı list etmək\n\n' +
-    'Məsələn: "B0C7BKZ883 ASIN-li məhsulun Amazon qiymətini 19.99 et" yaza bilərsiniz. Nə köməklik edim?',
+    'Salam! Mən Checkila-yam 👋 Admin panelində real əməliyyatları sadə dillə sizin əvəzinizə icra edə bilərəm — nəyisə klikləmə yerinə sadəcə mənə yazın kifayətdir:\n\n' +
+    '📦 Products — məhsul axtarmaq, Amazon/eBay qiymətini dəyişmək, marja (margin) və reklam faizi (ad rate) təyin etmək, yoxlama tənzimləmələrini aç/bağlamaq, yeni məhsul izləməyə qoşmaq, ASIN-i Checkila Smart ilə birbaşa eBay-ə list etmək və ya məhsulu silmək\n' +
+    '🏷️ Listings — siyahıdakı qiyməti/stoku dəyişmək, reklam faizini və auto-stoku təyin etmək, donmuş (uzun müddət satılmayan) listingləri tapmaq, listingi silmək\n' +
+    '🧾 Orders — sifarişi tapmaq (tarix aralığına görə də), alıcının məlumatlarını göstərmək (kopyalama düyməsi ilə), qalan mənfəəti, eBay ödənişini və Amazon xərcini, izləmə kodunu, hansı məhsulun neçə ədəd alındığını və açıq case/inquiry-ləri söyləmək\n' +
+    '🚚 Tracking — izləmə yazısını tapıb detallarına baxmaq, manual izləmə kodu yaratmaq, kodu çevirmək, Amazon izləmə linkini təyin etmək, kodu eBay-ə göndərmək və ya izləməni silmək\n' +
+    '🧩 Dewiso şablonları — Amazon linkindən seçdiyiniz şablonla hazır eBay HTML-i yaratmaq və bir kliklə kopyalamaq\n' +
+    '🔊 Cavablarımı səsli də dinləyə bilərsiniz — çatın yuxarısındakı səs ikonu ilə\n\n' +
+    'Məsələn: "B0C7BKZ883 ASIN-li məhsulun Amazon qiymətini 19.99 et" və ya "bu həftə neçə sifariş olub?" yaza bilərsiniz. Nə köməklik edim?',
 };
 
 // ---------------------------------------------------------------------------
@@ -271,7 +270,7 @@ function buildMascot() {
   rightArm.position.set(0.56, 0.42, 0.02);
   torsoGroup.add(rightArm);
 
-  return { root, headGroup, torsoGroup, legsGroup, leftLeg, rightLeg, eyeGroup, leftArm, rightArm };
+  return { root, headGroup, torsoGroup, legsGroup, leftLeg, rightLeg, eyeGroup, leftEye, rightEye, leftArm, rightArm };
 }
 
 function fitCameraToObject(camera, object, paddingFactor = 1.45) {
@@ -413,6 +412,192 @@ function applyClapPose(rig, t) {
   rig.rightLeg.rotation.z = 0;
 }
 
+// A cheerful double-hop, arms thrown up at the peak of each hop — reads as
+// genuine excitement rather than the dance pose's continuous bounce.
+// `progress` drives two discrete hops across the mood's duration via a
+// clipped sine (only the positive half of each cycle renders), instead of
+// looping forever like dance/idle do.
+function applyJumpPose(rig, t, progress) {
+  const arc = Math.max(0, Math.sin(progress * Math.PI * 4));
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0;
+  rig.root.position.y = arc * 0.45;
+  rig.headGroup.rotation.x = 0;
+  rig.headGroup.rotation.y = Math.sin(t * 3) * 0.08;
+  rig.headGroup.rotation.z = 0;
+  rig.leftArm.rotation.x = -arc * 2.4;
+  rig.rightArm.rotation.x = -arc * 2.4;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ * (1 - arc) - 0.3 * arc;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ * (1 - arc) + 0.3 * arc;
+  rig.leftLeg.rotation.x = -arc * 0.5;
+  rig.rightLeg.rotation.x = -arc * 0.5;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+  rig.legsGroup.rotation.z = 0;
+}
+
+// Both arms curl up and inward — a stylized "sending love" gesture.
+// `progress` ramps the curl in, holds, then eases back out so it doesn't
+// snap in/out at the mood's edges (same ramp shape as applyStretchPose).
+function applyHeartPose(rig, t, progress) {
+  const ramp = Math.min(1, progress * 5) * Math.min(1, (1 - progress) * 6);
+  const pulse = 1 + Math.sin(t * 5) * 0.04;
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0;
+  rig.root.position.y = 0.05 * ramp;
+  rig.headGroup.rotation.x = -0.08 * ramp;
+  rig.headGroup.rotation.y = 0;
+  rig.headGroup.rotation.z = 0;
+  rig.leftArm.rotation.x = -2.1 * ramp * pulse;
+  rig.rightArm.rotation.x = -2.1 * ramp * pulse;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ * (1 - ramp) - 1.0 * ramp;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ * (1 - ramp) + 1.0 * ramp;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// Curious, slow head turns side to side — as if watching what's happening on
+// the page — with a light body sway. Wider/slower than idle's subtle sway so
+// it reads as a distinct, deliberate "looking around" beat.
+function applyLookAroundPose(rig, t) {
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0;
+  rig.root.position.y = Math.sin(t * 1.5) * 0.04;
+  rig.headGroup.rotation.y = Math.sin(t * 0.9) * 0.55;
+  rig.headGroup.rotation.x = Math.sin(t * 0.9) * 0.08;
+  rig.headGroup.rotation.z = 0;
+  rig.leftArm.rotation.x = 0;
+  rig.rightArm.rotation.x = 0;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ + Math.sin(t * 1.2) * 0.04;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ + Math.sin(t * 1.2 + Math.PI) * 0.04;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// A simple, friendly agreement nod.
+function applyNodPose(rig, t) {
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0;
+  rig.root.position.y = 0;
+  rig.headGroup.rotation.x = Math.sin(t * 7) * 0.22;
+  rig.headGroup.rotation.y = 0;
+  rig.headGroup.rotation.z = 0;
+  rig.leftArm.rotation.x = 0;
+  rig.rightArm.rotation.x = 0;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// A playful "I don't know" shrug — shoulders lift briefly with a
+// questioning head tilt, then settle back down. `progress` ramps it in/out
+// the same way applyStretchPose does.
+function applyShrugPose(rig, t, progress) {
+  const ramp = Math.min(1, progress * 4) * Math.min(1, (1 - progress) * 5);
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0;
+  rig.root.position.y = 0.06 * ramp;
+  rig.headGroup.rotation.z = 0.12 * ramp;
+  rig.headGroup.rotation.y = Math.sin(t * 2) * 0.05;
+  rig.headGroup.rotation.x = 0.06 * ramp;
+  rig.leftArm.rotation.x = -0.6 * ramp;
+  rig.rightArm.rotation.x = -0.6 * ramp;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ - 0.5 * ramp;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ + 0.5 * ramp;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// Leans the whole body sideways as if peeking around something — a rarer,
+// more exaggerated curiosity beat than applyLookAroundPose's plain head turn.
+function applyPeekPose(rig, t, progress) {
+  const ramp = Math.min(1, progress * 3) * Math.min(1, (1 - progress) * 4);
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0.18 * ramp;
+  rig.root.position.y = 0;
+  rig.headGroup.rotation.y = 0.4 * ramp + Math.sin(t * 3) * 0.03;
+  rig.headGroup.rotation.z = -0.1 * ramp;
+  rig.headGroup.rotation.x = 0;
+  rig.leftArm.rotation.x = 0;
+  rig.rightArm.rotation.x = 0;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// Triggered (not part of the random idle rotation) right after a mascot chat
+// reply actually succeeded at doing something real — see the forcedMood
+// handling in MascotScene's animate() and ChatPanel's send(). An energetic
+// alternating arm-pump plus a little hop, like a "yes!" reaction.
+function applyCelebratePose(rig, t, progress) {
+  const pump = Math.abs(Math.sin(t * 9));
+  const arc = Math.max(0, Math.sin(progress * Math.PI * 3));
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = Math.sin(t * 9) * 0.08;
+  rig.root.position.y = arc * 0.35;
+  rig.headGroup.rotation.y = Math.sin(t * 6) * 0.12;
+  rig.headGroup.rotation.x = 0;
+  rig.headGroup.rotation.z = 0;
+  rig.leftArm.rotation.x = -2.5 * pump;
+  rig.rightArm.rotation.x = -2.5 * (1 - pump);
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ - 0.4;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ + 0.4;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// Triggered (not part of the random idle rotation) right after a mascot chat
+// reply successfully did something DESTRUCTIVE (deleting a product, listing
+// or tracking entry) — a brief, respectful nod with a hand raised toward the
+// chest, instead of applyCelebratePose's upbeat cheer, since "done" isn't
+// always something to celebrate.
+function applySalutePose(rig, t, progress) {
+  const ramp = Math.min(1, progress * 4) * Math.min(1, (1 - progress) * 5);
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = 0;
+  rig.root.position.y = 0;
+  rig.headGroup.rotation.x = 0.15 * ramp;
+  rig.headGroup.rotation.y = 0;
+  rig.headGroup.rotation.z = 0;
+  rig.rightArm.rotation.x = -1.9 * ramp;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ - 0.15 * ramp;
+  rig.leftArm.rotation.x = 0;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
+// Triggered right after a mascot chat reply came back as an error — see the
+// forcedMood handling in MascotScene's animate() and ChatPanel's send(). A
+// slow, sheepish head tilt/shake with drooped shoulders and one hand raised
+// near the head, like "oops, that didn't work".
+function applyConfusedPose(rig, t, progress) {
+  const ramp = Math.min(1, progress * 3);
+  rig.root.scale.x = 1;
+  rig.root.rotation.x = 0;
+  rig.root.rotation.z = Math.sin(t * 1.6) * 0.05 * ramp;
+  rig.root.position.y = -0.03 * ramp;
+  rig.headGroup.rotation.z = Math.sin(t * 1.4) * 0.18 * ramp;
+  rig.headGroup.rotation.y = Math.sin(t * 1.1) * 0.12;
+  rig.headGroup.rotation.x = 0.05 * ramp;
+  rig.rightArm.rotation.x = -1.4 * ramp;
+  rig.rightArm.rotation.z = rig.rightArm.userData.restRotationZ - 0.3 * ramp;
+  rig.leftArm.rotation.x = 0;
+  rig.leftArm.rotation.z = rig.leftArm.userData.restRotationZ + 0.1 * ramp;
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
+}
+
 // Running + hopping combined, used while the mascot is actually traveling
 // across the screen (see the wander loop's motionRef in CheckilaMascot).
 // Legs/arms swing opposite each other and the whole body hops — tuned for a
@@ -485,10 +670,13 @@ function applyClimbPose(rig, t, progress) {
   rig.legsGroup.rotation.z = slip * 0.18;
 }
 
-// motionRef is a plain ref object ({ isMoving, direction }) the wander loop
-// in CheckilaMascot mutates every frame — read directly here instead of via
-// React state/props so the Three.js render loop (its own rAF, independent of
-// React's render cycle) never needs to restart to pick up a new value.
+// motionRef is a plain ref object ({ isMoving, direction, forcedMood,
+// forcedMoodStart, forcedMoodUntil }) the wander loop in CheckilaMascot
+// mutates every frame, and ChatPanel's send() also sets forcedMood/
+// forcedMoodStart/forcedMoodUntil right after a reply comes back — read
+// directly here instead of via React state/props so the Three.js render loop
+// (its own rAF, independent of React's render cycle) never needs to restart
+// to pick up a new value.
 function MascotScene({ containerRef, motionRef }) {
   useEffect(() => {
     const container = containerRef.current;
@@ -524,6 +712,11 @@ function MascotScene({ containerRef, motionRef }) {
     let frameId;
     let nextBlinkAt = performance.now() + 1500 + Math.random() * 2500;
     let blinkUntil = 0;
+    // A rarer, one-eyed wink — independent of the regular two-eyed blink
+    // above. Only the right eye ever winks; left stays on the shared blink
+    // schedule, so a wink always reads as deliberate rather than a glitch.
+    let nextWinkAt = performance.now() + 9000 + Math.random() * 12000;
+    let winkUntil = 0;
     const start = performance.now();
 
     // Mood state machine for when the mascot is STATIONARY: idle most of the
@@ -541,28 +734,51 @@ function MascotScene({ containerRef, motionRef }) {
     let facingY = 0;
 
     // A richer set of idle flourishes than just wave/dance — picked at
-    // random, weighted toward plain idle so the mascot still reads as
-    // "resting" most of the time rather than constantly performing.
+    // random. Each non-idle mood is short (1.1-2.6s) while idle itself runs
+    // much longer (5-10s) once picked, so even though idle's own pick chance
+    // here is modest, it still dominates total screen time — the mascot
+    // reads as "resting" most of the time rather than constantly performing.
+    // celebrate/salute/confused are intentionally NOT included here — they
+    // only ever play as a forced reaction to a real chat outcome (see
+    // animate() below), never as ambient idle variety.
     const pickNextMood = (now) => {
       const roll = Math.random();
-      if (roll < 0.22) {
+      if (roll < 0.12) {
         mood = 'wave';
         moodUntil = now + 1800;
-      } else if (roll < 0.38) {
+      } else if (roll < 0.21) {
         mood = 'dance';
         moodUntil = now + 2600 + Math.random() * 1400;
-      } else if (roll < 0.52) {
+      } else if (roll < 0.29) {
         mood = 'stretch';
         moodUntil = now + 1900;
-      } else if (roll < 0.64) {
+      } else if (roll < 0.36) {
         mood = 'spin';
         moodUntil = now + 1100;
-      } else if (roll < 0.8) {
+      } else if (roll < 0.47) {
         mood = 'think';
         moodUntil = now + 2800 + Math.random() * 1400;
-      } else if (roll < 0.9) {
+      } else if (roll < 0.53) {
         mood = 'clap';
         moodUntil = now + 1500;
+      } else if (roll < 0.6) {
+        mood = 'jump';
+        moodUntil = now + 1400;
+      } else if (roll < 0.66) {
+        mood = 'heart';
+        moodUntil = now + 1800;
+      } else if (roll < 0.75) {
+        mood = 'lookAround';
+        moodUntil = now + 2600 + Math.random() * 1200;
+      } else if (roll < 0.81) {
+        mood = 'nod';
+        moodUntil = now + 1300;
+      } else if (roll < 0.87) {
+        mood = 'shrug';
+        moodUntil = now + 1600;
+      } else if (roll < 0.93) {
+        mood = 'peek';
+        moodUntil = now + 2000;
       } else {
         mood = 'idle';
         moodUntil = now + 5000 + Math.random() * 5000;
@@ -586,11 +802,26 @@ function MascotScene({ containerRef, motionRef }) {
       facingY += (targetFacingY - facingY) * 0.08;
       rig.root.rotation.y = facingY;
 
+      // A chat reply landing (success or error) can force a specific
+      // reaction pose for a short window, taking priority over the random
+      // mood cycle below — see ChatPanel's send(), which sets these three
+      // fields on motionRef.current right after a reply comes back.
+      const forcedMood = motionRef?.current?.forcedMood;
+      const forcedActive = !!forcedMood && now < (motionRef.current.forcedMoodUntil || 0);
+
       if (climbing) {
         applyClimbPose(rig, t, climbProgress);
       } else if (isMoving) {
         applyRunPose(rig, t);
+      } else if (forcedActive) {
+        const forcedStart = motionRef.current.forcedMoodStart || now;
+        const forcedProgress = Math.min(1, Math.max(0, (now - forcedStart) / Math.max(1, motionRef.current.forcedMoodUntil - forcedStart)));
+        if (forcedMood === 'celebrate') applyCelebratePose(rig, t, forcedProgress);
+        else if (forcedMood === 'salute') applySalutePose(rig, t, forcedProgress);
+        else if (forcedMood === 'confused') applyConfusedPose(rig, t, forcedProgress);
+        else applyIdlePose(rig, t);
       } else {
+        if (motionRef?.current?.forcedMood) motionRef.current.forcedMood = null; // just expired
         if (wasMoving) {
           // Just arrived somewhere — start a fresh, short idle window
           // instead of resuming whatever mood countdown was running before
@@ -610,6 +841,12 @@ function MascotScene({ containerRef, motionRef }) {
         else if (mood === 'spin') applySpinPose(rig, t, moodProgress);
         else if (mood === 'think') applyThinkPose(rig, t);
         else if (mood === 'clap') applyClapPose(rig, t);
+        else if (mood === 'jump') applyJumpPose(rig, t, moodProgress);
+        else if (mood === 'heart') applyHeartPose(rig, t, moodProgress);
+        else if (mood === 'lookAround') applyLookAroundPose(rig, t);
+        else if (mood === 'nod') applyNodPose(rig, t);
+        else if (mood === 'shrug') applyShrugPose(rig, t, moodProgress);
+        else if (mood === 'peek') applyPeekPose(rig, t, moodProgress);
         else applyIdlePose(rig, t);
       }
       wasMoving = isMoving;
@@ -618,7 +855,14 @@ function MascotScene({ containerRef, motionRef }) {
         blinkUntil = now + 140;
         nextBlinkAt = now + 2200 + Math.random() * 3000;
       }
-      rig.eyeGroup.scale.y = now < blinkUntil ? 0.12 : 1;
+      // Only roll for a wink while stationary and not already mid-blink, so
+      // it never collides with a blink or fires during a travel/climb pose.
+      if (!climbing && !isMoving && now >= nextWinkAt && now >= winkUntil && now >= blinkUntil) {
+        winkUntil = now + 220;
+        nextWinkAt = now + 10000 + Math.random() * 14000;
+      }
+      rig.leftEye.scale.y = now < blinkUntil ? 0.12 : 1;
+      rig.rightEye.scale.y = now < blinkUntil || now < winkUntil ? 0.12 : 1;
 
       renderer.render(scene, camera);
       frameId = requestAnimationFrame(animate);
@@ -766,11 +1010,26 @@ function dispatchRefreshEventsForActions(actions) {
   eventNames.forEach((eventName) => window.dispatchEvent(new CustomEvent(eventName)));
 }
 
+// Makes the mascot actually react to a chat outcome instead of only showing
+// text — 'celebrate' after a reply that did at least one real thing
+// successfully, 'confused' after a reply that failed outright. Read by
+// MascotScene's animate() (forcedMood/forcedMoodStart/forcedMoodUntil on the
+// same motionRef the wander loop already uses), so it takes over the 3D rig
+// for a couple of seconds regardless of which mood the random idle cycle was
+// in at the time.
+function triggerMascotReaction(motionRef, moodName, durationMs = 2200) {
+  if (!motionRef?.current) return;
+  const now = performance.now();
+  motionRef.current.forcedMood = moodName;
+  motionRef.current.forcedMoodStart = now;
+  motionRef.current.forcedMoodUntil = now + durationMs;
+}
+
 // ---------------------------------------------------------------------------
 // Chat panel
 // ---------------------------------------------------------------------------
 
-function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) {
+function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, motionRef }) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
@@ -848,6 +1107,16 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
       // refetch its own data — see TOOL_REFRESH_EVENTS above.
       dispatchRefreshEventsForActions(result.actions);
 
+      // A genuine reaction, not just a text reply: cheer after a real
+      // success, but tone it down to a respectful nod (not a party) when
+      // every successful action this turn was a deletion — "done" isn't
+      // always something worth celebrating.
+      const successfulActions = Array.isArray(result.actions) ? result.actions.filter((a) => a && !a.result?.error) : [];
+      if (successfulActions.length) {
+        const allDestructive = successfulActions.every((a) => /^delete_/.test(a.tool || ''));
+        triggerMascotReaction(motionRef, allDestructive ? 'salute' : 'celebrate');
+      }
+
       // If the model called generate_deviso_listing_html and it actually
       // succeeded (no "error" field on its result), attach that structured
       // payload to this reply so the bubble below can render a "copy HTML"
@@ -878,6 +1147,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
       if (voiceEnabled) speakMascotReply(replyText);
     } catch (e) {
       setError(e?.response?.data?.error || e.message || 'Xəta baş verdi');
+      triggerMascotReaction(motionRef, 'confused');
     } finally {
       setSending(false);
     }
@@ -938,7 +1208,7 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-2.5">
         {messages.map((m, i) => (
-          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div key={i} className={`flex fade-in ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
               className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap leading-relaxed ${
                 m.role === 'user'
@@ -955,9 +1225,15 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark }) 
           </div>
         ))}
         {sending && (
-          <div className="flex justify-start">
-            <div className={`rounded-2xl rounded-bl-sm px-3 py-2 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-              <Loader2 size={14} className={`animate-spin ${isDark ? 'text-slate-400' : 'text-slate-500'}`} />
+          <div className="flex justify-start fade-in">
+            <div className={`flex items-center gap-1 rounded-2xl rounded-bl-sm px-3.5 py-3 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+              {[0, 1, 2].map((dot) => (
+                <span
+                  key={dot}
+                  className={`inline-block h-1.5 w-1.5 rounded-full animate-bounce ${isDark ? 'bg-slate-400' : 'bg-slate-500'}`}
+                  style={{ animationDelay: `${dot * 0.15}s` }}
+                />
+              ))}
             </div>
           </div>
         )}
@@ -1013,6 +1289,16 @@ const DEFAULT_FLAVOR_LINES = [
   'Yorulmayasınız, işləriniz qaydasındadır 💪',
   '{productName} üstündə {profit}$ mənfəət var — pis deyil ha!',
   'Deyəsən {productName} bu gün xoş xəbərlər gətirib 😊',
+  'Bir az tərlədim, amma gəlməyə dəydi!',
+  '{productName}-a baxanda işlərin yaxşı getdiyini görürəm.',
+  'Checkila-da hər gün fərqli bir hekayə var.',
+  'Sizi izləmək xoşuma gəlir, davam edin belə!',
+  'Bir az nəfəs alım, sonra yenə işə qarışaram.',
+  '{productName} üçün əməyiniz boşa getməyib, {profit}$ buna sübutdur!',
+  'Bura qədər gəlməyimin səbəbi sizə yaxın olmaqdır 😊',
+  'Deyəsən bu gün formadayam, tez çatdım bura!',
+  'Hər məhsulun öz hekayəsi var, {productName} da maraqlıdır.',
+  'Bir az dincəlim, sonra davam edək.',
 ];
 
 // Shown while pinned (no product row to reference, so no {productName}/
@@ -1028,6 +1314,14 @@ const GENERIC_FLAVOR_LINES = [
   'Hər şey qaydasında görünür, narahat olmayın 👍',
   'Bura pəncərə kimidir, hər şeyi görürəm buradan 👀',
   'Sizi izləyirəm, lazım olsam buradayam 😊',
+  'Bu guşəni özümə ev etmişəm artıq 😄',
+  'Nə vaxt desəniz hazır olum, sadəcə yazın.',
+  'Bir az sakitləşmək lazım idi, elə burda etdim.',
+  'Siz işinizdə, mən də öz işimdə — hər şey yaxşıdır.',
+  'Gün sakit keçir, bu da yaxşıdır.',
+  'Mən həmişə buradayam, narahat olmayın.',
+  'Bəzən susmaq da yaxşıdır, sadəcə burda olmaq kifayətdir.',
+  'Checkila ailəsinin bir hissəsi olmaq xoşdur.',
 ];
 
 function fillFlavorLine(template, { productName, profit }) {
@@ -1113,7 +1407,15 @@ export default function CheckilaMascot() {
   // Mutated directly by the wander loop below and read directly by
   // MascotScene's own render loop — see that component's comment on why this
   // is a plain ref instead of React state.
-  const motionRef = useRef({ isMoving: false, direction: 1, climbing: false, climbProgress: 0 });
+  const motionRef = useRef({
+    isMoving: false,
+    direction: 1,
+    climbing: false,
+    climbProgress: 0,
+    forcedMood: null,
+    forcedMoodStart: 0,
+    forcedMoodUntil: 0,
+  });
   // "Visit a random product row" state machine — see the tick loop below.
   // phase: 'idle' | 'traveling' | 'climbing' | 'bubble'.
   const visitRef = useRef({ phase: 'idle', el: null, productName: '', profit: null });
@@ -1426,6 +1728,7 @@ export default function CheckilaMascot() {
           anchor={anchor}
           onClose={() => setChatOpen(false)}
           isDark={isDark}
+          motionRef={motionRef}
         />
       )}
       {!chatOpen && bubble && (
