@@ -961,7 +961,9 @@ const TOOL_REFRESH_EVENTS = {
   update_ad_rate: ['checkila:productsChanged'],
   toggle_check_setting: ['checkila:productsChanged'],
   track_new_product: ['checkila:productsChanged'],
-  delete_product: ['checkila:productsChanged'],
+  // Also best-effort deletes the matching live listing — see
+  // deleteEbayListingByIdentifier in backend-for-server/src/routes/ebay.js.
+  delete_product: ['checkila:productsChanged', 'checkila:listingsChanged'],
   update_listing: ['checkila:listingsChanged'],
   set_listing_ad_rate: ['checkila:listingsChanged'],
   set_listing_auto_stock: ['checkila:listingsChanged'],
@@ -975,6 +977,8 @@ const TOOL_REFRESH_EVENTS = {
   set_amazon_tracking_link: ['checkila:trackingChanged'],
   send_tracking_to_ebay: ['checkila:trackingChanged'],
   delete_tracking: ['checkila:trackingChanged'],
+  // Changes which account every other page's data is scoped to — refresh all of them.
+  switch_ebay_account: ['checkila:productsChanged', 'checkila:listingsChanged', 'checkila:trackingChanged'],
 };
 
 function dispatchRefreshEventsForActions(actions) {
