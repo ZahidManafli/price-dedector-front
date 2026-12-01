@@ -1164,10 +1164,17 @@ function buildMessageExtras(actions) {
   const findListingsAction = findLastSuccess('find_listings');
   const findOrdersAction = findLastSuccess('find_orders');
 
+  // get_order_details is always a deliberate "tell me about THIS ONE order"
+  // follow-up to find_orders' resolution step (see the ORDERS rule in
+  // buildSystemPrompt) — when it ran, its own richer card (profit, Amazon
+  // cost, eBay payout) is the answer; find_orders' plainer card for the same
+  // turn is just the resolution step's leftover output, not a second result
+  // the admin asked to see, so it's dropped entirely rather than shown
+  // alongside a seemingly-unrelated order and confusing the admin.
   const resultCards = [
     ...(Array.isArray(findProductsAction?.result?.products) ? findProductsAction.result.products.map(productToCard) : []),
     ...(Array.isArray(findListingsAction?.result?.listings) ? findListingsAction.result.listings.map(listingToCard) : []),
-    ...(Array.isArray(findOrdersAction?.result?.orders) ? findOrdersAction.result.orders.map(orderToCard) : []),
+    ...(!orderDetailsAction && Array.isArray(findOrdersAction?.result?.orders) ? findOrdersAction.result.orders.map(orderToCard) : []),
     ...(orderDetailsAction ? [orderDetailsToCard(orderDetailsAction.result)] : []),
   ];
 
