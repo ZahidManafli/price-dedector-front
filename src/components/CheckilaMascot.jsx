@@ -1587,14 +1587,52 @@ function getCornerPosition() {
   };
 }
 
+const CUSTOM_POSITION_STORAGE_KEY = 'checkila.mascot.customPosition';
+
+// The spot the admin last DRAGGED the mascot to, if any — used instead of
+// the default bottom-right corner while pinned (see the tick loop's `if
+// (pinned)` branch), so un-pinning (let it wander) and re-pinning always
+// brings it back to the exact same place, not the out-of-the-box corner.
+function loadCustomPosition() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_POSITION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) return { x: parsed.x, y: parsed.y };
+  } catch {
+    // Best-effort only — a private window or blocked storage just means no
+    // remembered custom position, not a crash.
+  }
+  return null;
+}
+
+function clampToViewport(pos) {
+  const maxX = Math.max(MARGIN, window.innerWidth - WIDGET_SIZE - MARGIN);
+  const maxY = Math.max(MARGIN, window.innerHeight - WIDGET_SIZE - MARGIN);
+  return {
+    x: Math.min(Math.max(MARGIN, pos.x), maxX),
+    y: Math.min(Math.max(MARGIN, pos.y), maxY),
+  };
+}
+
 export default function CheckilaMascot() {
   const { isDark } = useTheme();
   const location = useLocation();
   const containerRef = useRef(null);
   const wrapperRef = useRef(null);
-  const posRef = useRef(getCornerPosition());
+  // The admin's own last-dragged spot (see handlePointerUp below) — read
+  // once here so a pinned mascot starts exactly there on mount instead of
+  // flashing at the default corner first.
+  const customPositionRef = useRef(loadCustomPosition());
+  const posRef = useRef(customPositionRef.current || getCornerPosition());
   const targetRef = useRef({ ...posRef.current });
   const nextTargetAtRef = useRef(0);
+  // Tracks an in-progress drag (pointerdown -> pointermove -> pointerup) on
+  // the mascot itself — see handlePointerDown/Move/Up. `moved` only flips to
+  // true once the pointer has actually traveled past a small threshold, so a
+  // plain click/tap (no real movement) still opens/closes the chat exactly
+  // as before instead of being swallowed as a zero-distance drag.
+  const dragStateRef = useRef({ active: false, moved: false, startX: 0, startY: 0, offsetX: 0, offsetY: 0 });
   // Mutated directly by the wander loop below and read directly by
   // MascotScene's own render loop — see that component's comment on why this
   // is a plain ref instead of React state.
@@ -1774,11 +1812,14 @@ export default function CheckilaMascot() {
         setBubble(null);
       }
 
-      if (!chatOpen && wrapperRef.current) {
+      // An active drag drives posRef/the DOM directly (see handlePointerMove)
+      // — the tick loop must not fight it by also chasing a wander/pin
+      // target this same frame.
+      if (!chatOpen && wrapperRef.current && !dragStateRef.current.active) {
         const visit = visitRef.current;
 
         if (pinned) {
-          targetRef.current = getCornerPosition();
+          targetRef.current = clampToViewport(customPositionRef.current || getCornerPosition());
           // Independent of the product-row "visit" flow above (which never
           // runs while pinned) — just a periodic feelings bubble while
           // parked in the corner, picked from placeholder-free flavor lines.
@@ -1880,6 +1921,63 @@ export default function CheckilaMascot() {
     setPinned((v) => !v);
   };
 
+  // Lets the admin grab the mascot and drag it anywhere on screen. Pointer
+  // Capture (not window-level listeners) keeps every move/up event routed to
+  // this same element even once the cursor leaves its small bounds — the
+  // standard, simplest way to implement a drag with the Pointer Events API.
+  const handlePointerDown = (e) => {
+    if (e.button != null && e.button !== 0) return; // left click / primary touch only
+    dragStateRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      offsetX: e.clientX - posRef.current.x,
+      offsetY: e.clientY - posRef.current.y,
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMove = (e) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return; // still within click-tolerance, not a drag yet
+      drag.moved = true;
+      if (chatOpen) setChatOpen(false); // don't trail a stale anchor while it moves
+    }
+    const next = clampToViewport({ x: e.clientX - drag.offsetX, y: e.clientY - drag.offsetY });
+    posRef.current = next;
+    targetRef.current = next;
+    if (wrapperRef.current) {
+      wrapperRef.current.style.left = `${next.x}px`;
+      wrapperRef.current.style.top = `${next.y}px`;
+    }
+  };
+
+  const handlePointerUp = (e) => {
+    const wasDragging = dragStateRef.current.moved;
+    dragStateRef.current = { active: false, moved: false, startX: 0, startY: 0, offsetX: 0, offsetY: 0 };
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    if (!wasDragging) {
+      handleClick();
+      return;
+    }
+    // A real drag — remember this exact spot so un-pinning (wander) then
+    // re-pinning always brings it back here, not the default corner, and
+    // pin it now: dropping it somewhere specific only means something while
+    // it actually stays there.
+    customPositionRef.current = { ...posRef.current };
+    try {
+      localStorage.setItem(CUSTOM_POSITION_STORAGE_KEY, JSON.stringify(customPositionRef.current));
+    } catch {
+      // Best-effort only.
+    }
+    if (!pinned) setPinned(true);
+  };
+
   return (
     <>
       <div
@@ -1908,14 +2006,18 @@ export default function CheckilaMascot() {
           {pinned ? <Pin size={11} /> : <PinOff size={11} />}
         </button>
         <div
-          onClick={handleClick}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           style={{
             width: '100%',
             height: '100%',
-            cursor: 'pointer',
+            cursor: 'grab',
+            touchAction: 'none',
             filter: chatOpen ? 'drop-shadow(0 0 14px rgba(59,130,246,0.55))' : 'drop-shadow(0 6px 12px rgba(0,0,0,0.25))',
           }}
-          title="Checkila Köməkçi"
+          title="Checkila Köməkçi (tutub sürüşdürə bilərsiniz)"
         >
           <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
           <MascotScene containerRef={containerRef} motionRef={motionRef} />
