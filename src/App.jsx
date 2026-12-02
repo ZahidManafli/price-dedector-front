@@ -210,10 +210,19 @@ function AppContent() {
     <div className="flex h-screen bg-gray-50 dark:bg-slate-950">
       <ActivityTracker />
       {isAuthenticated && hasToken && !hideSidebar && <Sidebar />}
-      {isAuthenticated && hasToken && String(user?.role || '').toLowerCase() === 'admin' && (
+      {isAuthenticated && hasToken ? (
         <React.Suspense fallback={null}>
           <CheckilaMascot />
         </React.Suspense>
+      ) : (
+        // Logged-out visitors get the mascot too, but only on the landing
+        // page, and in its separate no-tools/no-account "public" mode (see
+        // CheckilaMascot's publicMode prop and routes/mascotPublic.js).
+        location.pathname === '/' && (
+          <React.Suspense fallback={null}>
+            <CheckilaMascot publicMode />
+          </React.Suspense>
+        )
       )}
       {/* Mandatory onboarding steps, highest priority first: set a real
           password (only for accounts the system generated one for), then

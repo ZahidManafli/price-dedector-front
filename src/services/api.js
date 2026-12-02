@@ -33,6 +33,7 @@ api.interceptors.request.use((config) => {
     url.startsWith('/payments/luhive/checkout/') ||
     url.startsWith('/payments/luhive/confirm/') ||
     url.startsWith('/api/partners/public') ||
+    url.startsWith('/mascot/public') ||
     url.includes('/privacy') ||
     url.includes('/about');
 
@@ -537,17 +538,25 @@ export const dewisoAPI = {
   autoBuild: ({ amazonUrl, imageCount }) => api.post('/dewiso/auto-build', { amazonUrl, imageCount }),
 };
 
-// Admin APIs
-// Checkila mascot (admin-only operational assistant) — see components/CheckilaMascot.jsx.
+// Checkila mascot — see components/CheckilaMascot.jsx. Available to every
+// signed-in user (startChat/getChatStatus/getChatHistory/clearChatHistory/
+// getFlavorLines all require a token), plus a separate, tool-free public mode
+// (publicChat) for logged-out landing-page visitors — see routes/mascotPublic.js.
 export const mascotAPI = {
-  // History itself lives in MySQL (mascot_chat_messages), scoped per admin —
+  // History itself lives in MySQL (mascot_chat_messages), scoped per user —
   // startChat sends only the NEW message text; the backend appends it to
-  // that admin's own saved history, replies, and saves the reply too.
+  // that user's own saved history, replies, and saves the reply too.
   startChat: (message) => api.post('/mascot/chat', { message }),
   getChatStatus: (jobId) => api.get(`/mascot/chat/${jobId}`),
   getChatHistory: () => api.get('/mascot/chat-history'),
   clearChatHistory: () => api.delete('/mascot/chat-history'),
   getFlavorLines: () => api.get('/mascot/flavor-lines'),
+  // No auth, no history, no tools — a single synchronous call (not the
+  // startChat/getChatStatus job+poll pattern, which needs no job here since
+  // there's never a slow tool action to wait on). The caller resends the
+  // visible conversation each time since nothing is persisted server-side
+  // for an anonymous visitor.
+  publicChat: (messages) => api.post('/mascot/public/chat', { messages }),
 };
 
 export const adminAPI = {

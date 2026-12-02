@@ -26,7 +26,7 @@ const PIN_STORAGE_KEY = 'checkila.mascot.pinned';
 const DEFAULT_GREETING_MESSAGE = {
   role: 'assistant',
   content:
-    'Salam! Mən Checkila-yam 👋 Admin panelində real əməliyyatları sadə dillə sizin əvəzinizə icra edə bilərəm — nəyisə klikləmə yerinə sadəcə mənə yazın kifayətdir:\n\n' +
+    'Salam! Mən Checkila-yam 👋 Real əməliyyatları sadə dillə sizin əvəzinizə icra edə bilərəm — nəyisə klikləmə yerinə sadəcə mənə yazın kifayətdir:\n\n' +
     '📦 Products — məhsul axtarmaq, Amazon/eBay qiymətini dəyişmək, marja (margin) və reklam faizi (ad rate) təyin etmək, yoxlama tənzimləmələrini aç/bağlamaq, yeni məhsul izləməyə qoşmaq, ASIN-i Checkila Smart ilə birbaşa eBay-ə list etmək və ya məhsulu silmək\n' +
     '🏷️ Listings — siyahıdakı qiyməti/stoku dəyişmək, reklam faizini və auto-stoku təyin etmək, donmuş (uzun müddət satılmayan) listingləri tapmaq, listingi silmək\n' +
     '🧾 Orders — sifarişi tapmaq (tarix aralığına görə də), alıcının məlumatlarını göstərmək (kopyalama düyməsi ilə), qalan mənfəəti, eBay ödənişini və Amazon xərcini, izləmə kodunu, hansı məhsulun neçə ədəd alındığını və açıq case/inquiry-ləri söyləmək\n' +
@@ -34,6 +34,17 @@ const DEFAULT_GREETING_MESSAGE = {
     '🧩 Dewiso şablonları — Amazon linkindən seçdiyiniz şablonla hazır eBay HTML-i yaratmaq və bir kliklə kopyalamaq\n' +
     '🧮 Kalkulyator — "5 dollara aldığım məhsulu 4 faiz reklamla neçəyə satsam 1 dollar mənfəət qalar?" kimi fərziyə sualları\n\n' +
     'Məsələn: "B0C7BKZ883 ASIN-li məhsulun Amazon qiymətini 19.99 et" və ya "bu həftə neçə sifariş olub?" yaza bilərsiniz. Nə köməklik edim?',
+};
+
+// Shown to a logged-out landing-page visitor instead (see the `publicMode`
+// prop below) — no capability list of real account actions, since there's no
+// account yet and the public endpoint has no tools at all (see
+// mascotAPI.publicChat/runPublicMascotChat on the backend).
+const PUBLIC_GREETING_MESSAGE = {
+  role: 'assistant',
+  content:
+    'Salam! Mən Checkila-nın dost canlısı 3D maskotuyam 👋 Checkila ilə bağlı suallarınıza — məsələn necə plan ala biləcəyinizə — cavab verə bilərəm. ' +
+    'Hesabınızla bağlı məsələlər üçün (məhsul, sifariş, qiymət və s.) əvvəlcə daxil olmalısınız, orada sizə daha ətraflı kömək edə bilərəm. Nə bilmək istəyirsiniz?',
 };
 
 // ---------------------------------------------------------------------------
@@ -1306,7 +1317,7 @@ function triggerMascotReaction(motionRef, moodName, durationMs = 2200) {
 // Chat panel
 // ---------------------------------------------------------------------------
 
-function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, motionRef }) {
+function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, motionRef, publicMode }) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
@@ -1333,11 +1344,29 @@ function ChatPanel({ messages, setMessages, onClose, onReset, anchor, isDark, mo
     // Shown immediately for responsiveness; the backend independently saves
     // this same text (and its own reply) to that admin's DB-stored history —
     // see mascotAPI.startChat/services/mascotAgentService.js.
-    setMessages((prev) => [...prev, { role: 'user', content: text }]);
+    const nextMessages = [...messages, { role: 'user', content: text }];
+    setMessages(nextMessages);
     setInput('');
     setError(null);
     setSending(true);
     try {
+      if (publicMode) {
+        // No login, no DB history, no tools — a single synchronous call
+        // (see mascotAPI.publicChat/runPublicMascotChat), not the job+poll
+        // pattern below (which only exists because a tool call can be slow;
+        // the public endpoint never calls a tool at all). Resend the visible
+        // conversation each time since nothing is persisted server-side for
+        // an anonymous visitor.
+        const res = await mascotAPI.publicChat(
+          nextMessages
+            .filter((m) => m.role === 'user' || m.role === 'assistant')
+            .map((m) => ({ role: m.role, content: m.content }))
+        );
+        const replyText = res?.data?.reply || 'Bağışlayın, cavab ala bilmədim.';
+        setMessages((prev) => [...prev, { role: 'assistant', content: replyText }]);
+        return;
+      }
+
       // A mascot reply can involve a slow real action (product creation,
       // Checkila Smart listing) that takes well over a minute — /mascot/chat
       // only kicks the job off and returns a jobId right away, so this polls
@@ -1680,7 +1709,7 @@ function clampToViewport(pos) {
   };
 }
 
-export default function CheckilaMascot() {
+export default function CheckilaMascot({ publicMode = false }) {
   const { isDark } = useTheme();
   const location = useLocation();
   const containerRef = useRef(null);
@@ -1737,9 +1766,15 @@ export default function CheckilaMascot() {
   // loaded once on mount; the greeting below is shown locally whenever that
   // admin has no saved history yet, never written to the DB itself (only
   // real exchanges are).
-  const [chatMessages, setChatMessages] = useState([DEFAULT_GREETING_MESSAGE]);
+  const [chatMessages, setChatMessages] = useState([publicMode ? PUBLIC_GREETING_MESSAGE : DEFAULT_GREETING_MESSAGE]);
 
   useEffect(() => {
+    // A logged-out visitor has no token, and getChatHistory requires one —
+    // calling it anyway would hit the api.js request interceptor's
+    // no-token-on-a-non-public-URL branch, which hard-redirects the whole
+    // page to /login. There's also nothing to load: public chat history
+    // isn't persisted server-side at all (see mascotAPI.publicChat).
+    if (publicMode) return undefined;
     let cancelled = false;
     mascotAPI
       .getChatHistory()
@@ -1768,13 +1803,20 @@ export default function CheckilaMascot() {
   }, []);
 
   const resetChatHistory = useCallback(() => {
-    setChatMessages([DEFAULT_GREETING_MESSAGE]);
+    setChatMessages([publicMode ? PUBLIC_GREETING_MESSAGE : DEFAULT_GREETING_MESSAGE]);
+    // Same no-token/non-public-URL concern as the chat-history load above —
+    // there's nothing to clear server-side for a public visitor anyway.
+    if (publicMode) return;
     mascotAPI.clearChatHistory().catch(() => {
       // Best-effort — the local reset already happened either way.
     });
-  }, []);
+  }, [publicMode]);
 
   useEffect(() => {
+    // Same no-token/non-public-URL concern as above — and moot anyway, since
+    // the "visit a random product row" flourish these lines are for only
+    // runs on /products, which a logged-out visitor never has open.
+    if (publicMode) return undefined;
     let cancelled = false;
     mascotAPI
       .getFlavorLines()
@@ -2097,6 +2139,7 @@ export default function CheckilaMascot() {
           onClose={() => setChatOpen(false)}
           isDark={isDark}
           motionRef={motionRef}
+          publicMode={publicMode}
         />
       )}
       {!chatOpen && bubble && (
