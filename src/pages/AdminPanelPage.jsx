@@ -7,7 +7,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import PartnersManagement from '../components/PartnersManagement';
 import ZikAccounts from '../components/ZikAccounts';
 import ReferralManagementTab from '../components/ReferralManagementTab';
-import { ShieldCheck, Users, UserPlus, Pencil, ListChecks, PackageOpen, RefreshCw, Search, Trash2, AlertTriangle, CalendarClock, Clock3, ShieldAlert, Plus, X, Eye, Star, Check, Shield, ChevronDown, Zap, Globe, LifeBuoy, Inbox, Layers, Share2, Handshake, Bell, Sparkles, Gift, ShoppingCart, PlayCircle, Bot, KeyRound, Webhook, Wrench, Trophy, Copy } from 'lucide-react';
+import { ShieldCheck, Users, UserPlus, Pencil, ListChecks, PackageOpen, RefreshCw, Search, Trash2, AlertTriangle, CalendarClock, Clock3, ShieldAlert, Plus, X, Eye, Star, Check, Shield, ChevronDown, Zap, Globe, LifeBuoy, Inbox, Layers, Share2, Handshake, Bell, Sparkles, Gift, ShoppingCart, PlayCircle, Bot, KeyRound, Webhook, Wrench, Trophy, Copy, DollarSign } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { TAB_KEYS, USER_DEFAULT_ALLOWED_TABS } from '../utils/planAccess';
 import * as XLSX from 'xlsx';
@@ -736,6 +736,57 @@ export default function AdminPanelPage() {
     XLSX.writeFile(wb, `users_export_${y}-${m}-${d}.xlsx`);
   };
 
+  // Uses the SAME expiryFrom/expiryTo the "Expiry filtered" table filter
+  // above already reads from — the admin picks one range, both the visible
+  // row filter and this forecast agree on what "in that range" means.
+  const onShowRenewalForecast = async () => {
+    if (!expiryFrom || !expiryTo) {
+      setAlert({ type: 'warning', message: 'Əvvəlcə yuxarıdakı tarix aralığını seçin.' });
+      return;
+    }
+    const toDateKey = (date) => {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+    try {
+      setLoading(true);
+      const res = await adminAPI.getUserRenewalForecast(toDateKey(expiryFrom), toDateKey(expiryTo));
+      const data = res?.data || {};
+      const byPlanRows = (data.byPlan || [])
+        .map(
+          (b) =>
+            `<tr><td style="text-align:left;padding:4px 10px;">${b.planName}</td><td style="padding:4px 10px;">${b.userCount}</td><td style="padding:4px 10px;">${Number(b.subtotal).toFixed(2)} AZN</td></tr>`
+        )
+        .join('');
+      await Swal.fire({
+        title: 'Gözlənilən abunəlik gəliri',
+        html: `
+          <div style="text-align:left;font-size:14px;">
+            <p>${data.from} — ${data.to} aralığında planı bitən istifadəçilər hamısı ödəsə:</p>
+            <p style="font-size:28px;font-weight:700;margin:10px 0;">${Number(data.totalExpectedAmount || 0).toFixed(2)} AZN</p>
+            <p style="color:#64748b;">${data.countedUsers} istifadəçi (trial planlar və qiyməti məlum olmayanlar xaricdir)</p>
+            ${
+              byPlanRows
+                ? `<table style="width:100%;margin-top:12px;border-collapse:collapse;"><thead><tr style="font-size:12px;color:#94a3b8;"><th style="text-align:left;padding:4px 10px;">Plan</th><th style="padding:4px 10px;">İstifadəçi</th><th style="padding:4px 10px;">Cəm</th></tr></thead><tbody>${byPlanRows}</tbody></table>`
+                : ''
+            }
+            <p style="margin-top:12px;font-size:12px;color:#94a3b8;">
+              Aralıqda cəmi ${data.usersInRange} istifadəçi var — ${data.excludedTrialUsers} trial plan, ${data.excludedUnpricedUsers} qiyməti məlum olmayan xaric edilib.
+            </p>
+          </div>
+        `,
+        icon: 'info',
+        confirmButtonText: 'Bağla',
+      });
+    } catch (err) {
+      setAlert({ type: 'error', message: err?.response?.data?.error || err.message || 'Hesablama uğursuz oldu' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const allFilteredSelected =
     filteredUsers.length > 0 && filteredUsers.every((u) => selectedUserIds.includes(u.id));
 
@@ -1059,6 +1110,15 @@ export default function AdminPanelPage() {
                 onChange={({ from, to }) => { setExpiryFrom(from); setExpiryTo(to); }}
                 isDark={isDark}
               />
+              <button
+                type="button"
+                onClick={onShowRenewalForecast}
+                disabled={!expiryFrom || !expiryTo}
+                title={!expiryFrom || !expiryTo ? 'Əvvəlcə yuxarıdakı tarix aralığını seçin' : undefined}
+                className="btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <DollarSign size={12} /> Gözlənilən gəlir
+              </button>
               <button type="button" onClick={toggleSelectAllFiltered} className="btn-secondary h-9 px-3 text-xs">
                 {allFilteredSelected ? t('adminPanelPage.unselectAll') : t('adminPanelPage.selectFiltered')}
               </button>

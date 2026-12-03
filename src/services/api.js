@@ -569,6 +569,7 @@ export const adminAPI = {
   diagnoseOrderNotifications: (body) => api.post('/admin/ebay-order-notifications/diagnose', body),
   resubscribeOrderNotifications: (body) => api.post('/admin/ebay-order-notifications/resubscribe', body),
   listUsers: () => api.get('/admin/users'),
+  getUserRenewalForecast: (from, to) => api.get('/admin/users/renewal-forecast', { params: { from, to } }),
   blockUser: (userId, reason) => api.post(`/admin/users/${userId}/block`, { block: true, reason }),
   unblockUser: (userId) => api.post(`/admin/users/${userId}/block`, { block: false }),
   getUserIpHistory: (userId) => api.get(`/admin/users/${userId}/ip-history`),
