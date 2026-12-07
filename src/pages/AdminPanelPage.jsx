@@ -151,6 +151,7 @@ const ADMIN_NAV_GROUPS = [
   {
     title: 'Sistem',
     items: [
+      { key: 'tracking-settings', label: 'Tracking', icon: PackageOpen, description: 'Update Labels-in delivered təsdiqi necə işləsin' },
       { key: 'zik-accounts', label: 'Zik Accounts', icon: KeyRound, description: 'Analiz məlumat mənbəyi hesabları' },
       { key: 'price-duplicates', label: 'Eyni eBay qiyməti', icon: Copy, description: 'Productlarında eyni current eBay qiyməti olan istifadəçilər' },
       { key: 'stripe-webhooks', label: 'Stripe Webhooks', icon: Webhook, description: 'Stripe ödəniş hadisələri' },
@@ -309,6 +310,12 @@ export default function AdminPanelPage() {
   const [maintenanceWindows, setMaintenanceWindows] = useState([]);
   const [maintenanceFlag, setMaintenanceFlag] = useState({ active: false, source: null, manualActive: null });
   const [maintenanceSubmitting, setMaintenanceSubmitting] = useState(false);
+  // "Update Labels" delivery-confirmation mode (routes/ebay.js's update_labels
+  // handling) — OFF (default): trust Amazon's own page alone, but only once it
+  // shows 'delivered' on two checks in a row. ON: ask Aquiline to confirm, but
+  // only on a check where Amazon's page already looks delivered.
+  const [trackingAquilineGateEnabled, setTrackingAquilineGateEnabled] = useState(false);
+  const [trackingAquilineGateSubmitting, setTrackingAquilineGateSubmitting] = useState(false);
   const [stripeWebhookEvents, setStripeWebhookEvents] = useState([]);
   const [stripeWebhookLoading, setStripeWebhookLoading] = useState(false);
   const [stripeWebhookDetailLoading, setStripeWebhookDetailLoading] = useState(false);
@@ -323,12 +330,13 @@ export default function AdminPanelPage() {
   const adminCount = useMemo(() => users.filter((u) => u.role === 'admin').length, [users]);
 
   const refreshData = async () => {
-    const [usersRes, plansRes, requestsRes, notifRes, maintenanceRes] = await Promise.all([
+    const [usersRes, plansRes, requestsRes, notifRes, maintenanceRes, trackingGateRes] = await Promise.all([
       adminAPI.listUsers(),
       adminAPI.listPlans(),
       adminAPI.listSubscriptionRequests(),
       adminAPI.listNotifications(),
       adminAPI.listMaintenanceWindows(),
+      adminAPI.getTrackingAquilineGate(),
     ]);
 
     const usersList = usersRes?.data?.users || [];
@@ -342,6 +350,7 @@ export default function AdminPanelPage() {
     setNotifHistory(notifRes?.data?.notifications || []);
     setMaintenanceWindows(maintenanceRes?.data?.windows || []);
     setMaintenanceFlag(maintenanceRes?.data?.flag || { active: false, source: null, manualActive: null });
+    setTrackingAquilineGateEnabled(!!trackingGateRes?.data?.enabled);
   };
 
   useEffect(() => {
@@ -980,6 +989,25 @@ export default function AdminPanelPage() {
       setAlert({ type: 'error', message: err?.response?.data?.error || err.message || 'Failed to update maintenance mode' });
     } finally {
       setMaintenanceSubmitting(false);
+    }
+  };
+
+  const onSetTrackingAquilineGate = async (enabled) => {
+    setAlert(null);
+    try {
+      setTrackingAquilineGateSubmitting(true);
+      const res = await adminAPI.setTrackingAquilineGate(enabled);
+      setTrackingAquilineGateEnabled(!!(res?.data?.enabled ?? enabled));
+      setAlert({
+        type: 'success',
+        message: enabled
+          ? 'Aquiline təsdiqi aktiv edildi — Amazon-da delivered görünəndə Aquiline-dən təsdiq istənəcək.'
+          : 'Aquiline təsdiqi deaktiv edildi — Amazon-da iki dəfə delivered görünəndə avtomatik delivered sayılacaq.',
+      });
+    } catch (err) {
+      setAlert({ type: 'error', message: err?.response?.data?.error || err.message || 'Failed to update tracking setting' });
+    } finally {
+      setTrackingAquilineGateSubmitting(false);
     }
   };
 
@@ -1997,6 +2025,61 @@ export default function AdminPanelPage() {
             onSendNotification={onSendNotification}
             notifHistory={notifHistory}
           />
+        )}
+
+        {!loading && activeTab === 'tracking-settings' && (
+          <div className="grid grid-cols-1 lg:grid-cols-[480px_1fr] gap-4 lg:gap-6">
+            <div className={`glass-card p-4 md:p-5 ${isDark ? 'bg-slate-900 border-slate-700' : ''}`}>
+              <div className="flex items-center gap-2 mb-4">
+                <PackageOpen size={18} className="text-blue-600" />
+                <h2 className={`text-lg font-semibold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
+                  Update Labels — delivered təsdiqi
+                </h2>
+              </div>
+
+              <div className={`rounded-xl border p-3 mb-3 ${isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-200 bg-white'}`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-slate-500">Hazırkı rejim</p>
+                    <p className="font-semibold">
+                      {trackingAquilineGateEnabled ? 'Aquiline təsdiqi aktiv' : 'Yalnız Amazon (2 dəfə) aktiv'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary px-3 py-1.5"
+                      onClick={() => onSetTrackingAquilineGate(true)}
+                      disabled={trackingAquilineGateSubmitting || trackingAquilineGateEnabled}
+                    >
+                      Enable
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary px-3 py-1.5"
+                      onClick={() => onSetTrackingAquilineGate(false)}
+                      disabled={trackingAquilineGateSubmitting || !trackingAquilineGateEnabled}
+                    >
+                      Disable
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className={`text-sm leading-relaxed space-y-2 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                <p>
+                  <b>Enable</b> — Hər "Update Labels" yoxlamasında (manual klik və ya extension-in ~2 saatlıq avtomatik
+                  yoxlaması) Amazon-un öz səhifəsi artıq <b>delivered</b> göstərirsə, Checkila bunu Aquiline-ə sorğu
+                  göndərib təsdiqləyəcək. Amazon hələ delivered göstərmirsə, Aquiline-ə heç bir sorğu getmir.
+                </p>
+                <p>
+                  <b>Disable</b> (defolt) — Aquiline-ə heç vaxt delivered sorğusu getmir. Bunun əvəzinə, Amazon-un öz
+                  səhifəsi ardıcıl <b>iki</b> ayrı yoxlamada delivered göstərəndə, sifariş avtomatik Checkila-da da
+                  delivered sayılır — tək bir səhvən oxunmuş səhifənin yanlış işarələməsinin qarşısını almaq üçün.
+                </p>
+              </div>
+            </div>
+          </div>
         )}
 
         {!loading && activeTab === 'maintenance' && (
