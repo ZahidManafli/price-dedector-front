@@ -189,25 +189,24 @@ aside ::-webkit-scrollbar-thumb:hover {
 .winter-cap::before {
   content: '';
   position: absolute;
-  top: -5px;
-  left: 8%;
-  right: 8%;
-  height: 9px;
+  top: -4px;
+  left: 10%;
+  right: 10%;
+  height: 8px;
   pointer-events: none;
   z-index: 1;
-  background-image:
-    radial-gradient(circle at 10% 100%, #ffffff 55%, transparent 58%),
-    radial-gradient(circle at 30% 100%, #ffffff 65%, transparent 68%),
-    radial-gradient(circle at 50% 100%, #ffffff 78%, transparent 81%),
-    radial-gradient(circle at 70% 100%, #ffffff 65%, transparent 68%),
-    radial-gradient(circle at 90% 100%, #ffffff 55%, transparent 58%);
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.18));
+  background-image: radial-gradient(circle 5.5px at 50% 35%, #ffffff 95%, transparent 100%);
+  background-repeat: repeat-x;
+  background-size: 11px 10px;
+  background-position: 0 0;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+  filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.15));
 }
 
 html.dark .btn-primary::before,
 html.dark .btn-secondary::before,
 html.dark .glass-card::before,
 html.dark .winter-cap::before {
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
 }
