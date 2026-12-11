@@ -78,6 +78,7 @@ const VideoPurchaseReturnPage = React.lazy(() => import('./pages/VideoPurchaseRe
 
 import { TAB_KEYS } from './utils/planAccess';
 import ActivityTracker from './components/ActivityTracker';
+import SnowfallOverlay from './components/SnowfallOverlay';
 import { buildSeoRoutes } from './routes/seoRoutes';
 
 const RouteFallback = () => (
@@ -209,6 +210,7 @@ function AppContent() {
   return (
     <div className="flex h-screen bg-gray-50 dark:bg-slate-950">
       <ActivityTracker />
+      <SnowfallOverlay />
       {isAuthenticated && hasToken && !hideSidebar && <Sidebar />}
       {isAuthenticated && hasToken ? (
         <React.Suspense fallback={null}>

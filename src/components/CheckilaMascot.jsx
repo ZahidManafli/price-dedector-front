@@ -220,6 +220,29 @@ function buildMascot() {
   leaf2.rotation.z = 0.5;
   headGroup.add(leaf2);
 
+  // --- Santa hat (winter theme) — sits on top of the hood, tilted and
+  // flopped to one side like a classic Christmas hat; the two leaf sprouts
+  // above still poke out from underneath it.
+  const hatGroup = new THREE.Group();
+  hatGroup.position.set(0, 0.92, -0.08);
+  hatGroup.rotation.set(0.08, 0, -0.3);
+  headGroup.add(hatGroup);
+
+  const hatBrimMat = new THREE.MeshStandardMaterial({ color: '#f7f7f7', roughness: 0.85 });
+  const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.11, 16, 32), hatBrimMat);
+  hatBrim.rotation.x = Math.PI / 2;
+  hatGroup.add(hatBrim);
+
+  const hatConeMat = new THREE.MeshStandardMaterial({ color: '#d61f33', roughness: 0.5 });
+  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.9, 32), hatConeMat);
+  hatCone.position.y = 0.38;
+  hatGroup.add(hatCone);
+
+  const hatPomMat = new THREE.MeshStandardMaterial({ color: '#f7f7f7', roughness: 0.85 });
+  const hatPom = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 16), hatPomMat);
+  hatPom.position.set(0.32, 0.78, 0.1);
+  hatGroup.add(hatPom);
+
   // --- Torso ------------------------------------------------------------
   const torsoGroup = new THREE.Group();
   torsoGroup.position.y = 0.1;

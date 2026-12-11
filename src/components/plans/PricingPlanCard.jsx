@@ -95,7 +95,7 @@ export default function PricingPlanCard({
 
   return (
     <article
-      className={`group relative flex h-full flex-col rounded-[1.75rem] p-2 transition duration-300 hover:-translate-y-1 ${
+      className={`winter-cap group relative flex h-full flex-col rounded-[1.75rem] p-2 transition duration-300 hover:-translate-y-1 ${
         featured
           ? 'bg-gradient-to-br from-cyan-500 via-sky-500 to-blue-600 shadow-2xl shadow-cyan-500/25 ring-1 ring-cyan-400/40'
           : 'border border-slate-200/80 bg-slate-50/90 shadow-sm hover:shadow-xl hover:shadow-slate-900/[0.06] dark:border-white/10 dark:bg-white/[0.04] dark:hover:shadow-black/30'
@@ -165,7 +165,7 @@ export default function PricingPlanCard({
           <button
             type="button"
             onClick={() => onSubscribe?.(plan, addonOn, addonOn ? addon : null)}
-            className={`mt-5 w-full rounded-full px-4 py-2.5 text-sm font-semibold transition ${
+            className={`winter-cap mt-5 w-full rounded-full px-4 py-2.5 text-sm font-semibold transition ${
               featured
                 ? 'bg-white text-blue-700 shadow-lg shadow-blue-900/20 hover:bg-cyan-50'
                 : 'border border-slate-200 bg-white text-slate-900 hover:border-transparent hover:bg-gradient-to-r hover:from-cyan-500 hover:to-blue-600 hover:text-white dark:border-white/15 dark:bg-white/5 dark:text-white'
