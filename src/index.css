@@ -164,11 +164,16 @@ aside ::-webkit-scrollbar-thumb:hover {
   content: '';
   position: absolute;
   top: -10px;
-  left: 0;
-  right: 0;
+  left: 7%;
+  right: 7%;
   height: 10px;
   pointer-events: none;
   z-index: 1;
+  /* Inset from the edges (left/right: 7%) and faded with a mask so the
+     drift stays inside the element's own rounded corners instead of
+     poking out past the curve on pill-shaped buttons. */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
   /* A hand-drawn SVG snowdrift tile — one continuous, flowing wave (not
      a row of touching circles, which reads as pearls/bubbles rather than
      snow). Tiles seamlessly since the path starts and ends at the same
