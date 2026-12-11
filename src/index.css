@@ -142,34 +142,8 @@ aside ::-webkit-scrollbar-thumb:hover {
   background: #64748b;
 }
 
-/* Winter theme — sitewide snowfall overlay (mounted once in App.jsx) */
-.snowfall-overlay {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 30;
-}
-
-.snowflake {
-  position: absolute;
-  top: -12px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 4px rgba(255, 255, 255, 0.85);
-  animation-name: snowfall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
-
-@keyframes snowfall {
-  0% {
-    transform: translate3d(0, -10vh, 0);
-  }
-  100% {
-    transform: translate3d(var(--snow-drift, 0px), 110vh, 0);
-  }
-}
+/* Winter theme — the sitewide falling-snow effect is rendered by the
+   react-snowfall library (see SnowfallOverlay.jsx), not CSS. */
 
 /* Winter theme — "snow-capped" look for buttons and cards: a scalloped
    snowdrift sitting just above the top edge. Applied directly to the shared
@@ -189,21 +163,20 @@ aside ::-webkit-scrollbar-thumb:hover {
 .winter-cap::before {
   content: '';
   position: absolute;
-  top: -9px;
-  left: 3%;
-  right: 3%;
-  height: 9px;
+  top: -10px;
+  left: 0;
+  right: 0;
+  height: 10px;
   pointer-events: none;
   z-index: 1;
-  /* A real SVG circle tile (not a tiny CSS radial-gradient, which doesn't
-     anti-alias cleanly at this pixel size and renders jagged/pointy) —
-     each 18x9 tile is exactly the top half of a radius-9 circle, so
-     neighboring tiles' circles touch edge-to-edge with no gaps: a
-     continuous row of smooth round snow bumps. */
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Ccircle cx='9' cy='9' r='9' fill='white'/%3E%3C/svg%3E");
+  /* A hand-drawn SVG snowdrift tile — one continuous, flowing wave (not
+     a row of touching circles, which reads as pearls/bubbles rather than
+     snow). Tiles seamlessly since the path starts and ends at the same
+     height with matching slope. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='12'%3E%3Cpath d='M0,5 C8,0 17,0 25,5 C33,10 42,10 50,5 L50,12 L0,12 Z' fill='white'/%3E%3C/svg%3E");
   background-repeat: repeat-x;
-  background-size: 18px 18px;
-  background-position: left top;
+  background-size: 50px 12px;
+  background-position: left bottom;
   filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.15));
 }
 

@@ -1,42 +1,20 @@
-import React, { useMemo } from 'react';
+import React from 'react';
+import { Snowfall } from 'react-snowfall';
 
 // Purely decorative winter effect, mounted once at the app root (see App.jsx)
 // so it drifts over the landing page and every other route alike.
-// pointer-events: none throughout (see index.css) so it never intercepts clicks.
-const FLAKE_COUNT = 40;
-
-function buildFlakes(count) {
-  return Array.from({ length: count }, (_, i) => ({
-    id: i,
-    left: Math.random() * 100,
-    size: 4 + Math.random() * 6,
-    duration: 9 + Math.random() * 10,
-    delay: Math.random() * -18,
-    drift: (Math.random() - 0.5) * 70,
-    opacity: 0.35 + Math.random() * 0.55,
-  }));
-}
-
+// react-snowfall renders to a fixed, pointer-events-none canvas by default,
+// so it never intercepts clicks or sits above modals/the mascot (see the
+// z-index set below, kept under the mascot's near-max z-index and under
+// typical modal overlays).
 export default function SnowfallOverlay() {
-  const flakes = useMemo(() => buildFlakes(FLAKE_COUNT), []);
-
   return (
-    <div className="snowfall-overlay" aria-hidden="true">
-      {flakes.map((flake) => (
-        <span
-          key={flake.id}
-          className="snowflake"
-          style={{
-            left: `${flake.left}%`,
-            width: `${flake.size}px`,
-            height: `${flake.size}px`,
-            opacity: flake.opacity,
-            animationDuration: `${flake.duration}s`,
-            animationDelay: `${flake.delay}s`,
-            '--snow-drift': `${flake.drift}px`,
-          }}
-        />
-      ))}
-    </div>
+    <Snowfall
+      snowflakeCount={60}
+      radius={[1, 4]}
+      speed={[0.5, 1.5]}
+      wind={[-0.5, 1]}
+      style={{ position: 'fixed', inset: 0, zIndex: 30, pointerEvents: 'none' }}
+    />
   );
 }
