@@ -189,18 +189,20 @@ aside ::-webkit-scrollbar-thumb:hover {
 .winter-cap::before {
   content: '';
   position: absolute;
-  top: -4px;
-  left: 10%;
-  right: 10%;
-  height: 8px;
+  top: -7px;
+  left: 3%;
+  right: 3%;
+  height: 7px;
   pointer-events: none;
   z-index: 1;
-  background-image: radial-gradient(circle 5.5px at 50% 35%, #ffffff 95%, transparent 100%);
+  /* Each 14x7 tile holds one circle (radius 7, centered at its own bottom)
+     so neighboring circles touch edge-to-edge with no gaps, and the box's
+     own height (= the radius) clips every tile down to just its upper
+     half — a continuous row of snow bumps, not separate dots. */
+  background-image: radial-gradient(circle 7px at 50% 100%, #ffffff 97%, transparent 100%);
   background-repeat: repeat-x;
-  background-size: 11px 10px;
-  background-position: 0 0;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
-  mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+  background-size: 14px 7px;
+  background-position: left bottom;
   filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.15));
 }
 
