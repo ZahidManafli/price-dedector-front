@@ -280,10 +280,11 @@ export function BucketDrawer({
     setActiveModal(null);
   };
 
-  // Admin-only. Lists every basket item in ONE request to the backend, which
-  // itself folds all of them into a single eBay GraphQL request (see
-  // POST /ebay/bucket/bulk-list's doc comment in routes/ebay.js) — no
-  // per-item round trip to eBay, unlike the old sequential loop this replaces.
+  // Admin-only. Lists every basket item in ONE request to the backend; eBay's
+  // GraphQL gateway only allows one root mutation field per request though
+  // (see POST /ebay/bucket/bulk-list's doc comment in routes/ebay.js), so the
+  // backend still makes one real eBay request per item under the hood —
+  // sequential, but invisible to this UI, which only waits on its own single call.
   // Price/stock/description come from each item's recorded Amazon ASIN + the
   // account's Amazon Lookup settings; category/item specifics stay from the
   // item's own eBay-reference scrape.
