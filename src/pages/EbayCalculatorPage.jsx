@@ -27,9 +27,9 @@ export default function EbayCalculatorPage() {
     });
   }, [t]);
 
-  const [amazonCost, setAmazonCost] = useState('23.99');
-  const [ebayPrice, setEbayPrice] = useState('29.99');
-  const [adRate, setAdRate] = useState('0');
+  const [amazonCost, setAmazonCost] = useState('');
+  const [ebayPrice, setEbayPrice] = useState('');
+  const [adRate, setAdRate] = useState('');
 
   const parsed = useMemo(() => {
     const cost = parseFloat(amazonCost) || 0;
