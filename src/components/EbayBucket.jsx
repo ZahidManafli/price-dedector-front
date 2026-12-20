@@ -1,35 +1,3 @@
-// Utility: Convert Markdown to plain text
-function markdownToPlainText(md) {
-  return String(md)
-    .replace(/\*\*(.*?)\*\*/g, '$1') // bold
-    .replace(/\*(.*?)\*/g, '$1') // italic
-    .replace(/#+\s?(.*)/g, '$1') // headings
-    .replace(/\n/g, ' ')
-    .replace(/!\[.*?\]\(.*?\)/g, '') // images
-    .replace(/\[.*?\]\(.*?\)/g, '') // links
-    .replace(/[`>\-]/g, '') // code, blockquote, lists
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function htmlToPlainText(html) {
-  const raw = String(html || '').trim();
-  if (!raw) return '';
-
-  const normalized = raw
-    .replace(/<script[^>]*>.*?<\/script>/gis, ' ')
-    .replace(/<style[^>]*>.*?<\/style>/gis, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\u00a0/g, ' ')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  return normalized;
-}
 /**
  * EbayBucket.jsx
  *
@@ -44,9 +12,9 @@ function htmlToPlainText(html) {
  *  - Successful listing IDs panel — click to open eBay item in new tab
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShoppingBasket, X, Trash2, ExternalLink, Loader2, CheckCircle2, Package, ChevronRight, AlertCircle } from 'lucide-react';
+import { ShoppingBasket, X, Trash2, ExternalLink, Loader2, CheckCircle2, Package, ChevronRight, AlertCircle, Settings } from 'lucide-react';
 import ListOnEbayModal from './ListOnEbayModal';
 
 // ─── useBucket hook ─────────────────────────────────────────────────────────────
@@ -213,10 +181,88 @@ export function BucketDrawer({
   onAddSuccessfulListing,
   onUpdateItem,
   isDark,
+  isAdmin = false,
 }) {
   const [activeModal, setActiveModal] = useState(null); // bucketEntry
   const [bulkListingIds, setBulkListingIds] = useState([]); // item ids currently being bulk listed
   const [bulkErrors, setBulkErrors] = useState({}); // id → error string
+
+  // ── Bulk-list settings (shared with Checkila Smart's Amazon Lookup settings —
+  // same ebay_account_amazon_lookup_settings row, see routes/ebay.js) ─────────
+  const [ebayAccountId, setEbayAccountId] = useState(null);
+  const [autoListSettings, setAutoListSettings] = useState(null); // full stored settings object, kept around so saving only the 3 fields below never resets the others (adRatePercent, cover image, etc.)
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsForm, setSettingsForm] = useState(null);
+  const [dewisoTemplates, setDewisoTemplates] = useState([]);
+  const [loadingSettings, setLoadingSettings] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    if (!open || !isAdmin) return undefined; // bulk-listing (and its settings) is admin-only
+    let cancelled = false;
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        const res = await ebayAPI.getStatus();
+        if (!cancelled) setEbayAccountId(res?.data?.activeEbayAccountId || null);
+      } catch {
+        // Bulk-listing will just show "eBay not connected" per item if this never resolves.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const openSettings = useCallback(async () => {
+    setSettingsOpen(true);
+    if (!ebayAccountId) return;
+    setLoadingSettings(true);
+    try {
+      const { ebayAPI, dewisoAPI } = await import('../services/api');
+      const [settingsRes, templatesRes] = await Promise.all([
+        ebayAPI.getAmazonLookupSettings(ebayAccountId),
+        dewisoTemplates.length ? Promise.resolve(null) : dewisoAPI.getHistory(50),
+      ]);
+      const settings = settingsRes?.data?.settings || null;
+      setAutoListSettings(settings);
+      setSettingsForm({
+        defaultStockQty: String(settings?.defaultStockQty ?? 1),
+        defaultProfitUsd: String(settings?.defaultProfitUsd ?? 5),
+        defaultDewisoTemplateId: settings?.defaultDewisoTemplateId || '',
+      });
+      if (templatesRes) {
+        setDewisoTemplates(Array.isArray(templatesRes?.data?.items) ? templatesRes.data.items : []);
+      }
+    } catch {
+      setSettingsForm({ defaultStockQty: '1', defaultProfitUsd: '5', defaultDewisoTemplateId: '' });
+    } finally {
+      setLoadingSettings(false);
+    }
+  }, [ebayAccountId, dewisoTemplates.length]);
+
+  const saveSettings = useCallback(async () => {
+    if (!ebayAccountId || !settingsForm) return;
+    setSavingSettings(true);
+    try {
+      const { ebayAPI } = await import('../services/api');
+      // Merge onto the full previously-fetched settings object so fields this
+      // lean modal doesn't expose (previewBeforeList, adRatePercent, cover
+      // image prompt/Design Studio toggle — all configurable from Checkila
+      // Smart's own settings panel) are preserved, not silently reset.
+      const res = await ebayAPI.saveAmazonLookupSettings({
+        ...(autoListSettings || {}),
+        ebayAccountId,
+        defaultStockQty: Math.max(1, Math.round(Number(settingsForm.defaultStockQty)) || 1),
+        defaultProfitUsd: Math.max(0, Number(settingsForm.defaultProfitUsd) || 0),
+        defaultDewisoTemplateId: settingsForm.defaultDewisoTemplateId || null,
+      });
+      setAutoListSettings(res?.data?.settings || null);
+      setSettingsOpen(false);
+    } finally {
+      setSavingSettings(false);
+    }
+  }, [ebayAccountId, settingsForm, autoListSettings]);
 
   // Open modal for a single bucket item
   const handleOpenItem = (entry) => {
@@ -234,19 +280,64 @@ export function BucketDrawer({
     setActiveModal(null);
   };
 
-  // Bulk list all items sequentially
+  // Admin-only. Lists every basket item in ONE request to the backend, which
+  // itself folds all of them into a single eBay GraphQL request (see
+  // POST /ebay/bucket/bulk-list's doc comment in routes/ebay.js) — no
+  // per-item round trip to eBay, unlike the old sequential loop this replaces.
+  // Price/stock/description come from each item's recorded Amazon ASIN + the
+  // account's Amazon Lookup settings; category/item specifics stay from the
+  // item's own eBay-reference scrape.
+  const BULK_LIST_MAX_ITEMS = 20; // mirrors BULK_CREATE_LISTING_MAX_ITEMS in ebayService.js
   const handleListAll = async () => {
-    if (items.length === 0) return;
-    const ids = items.map((e) => e.id);
-    setBulkListingIds(ids);
-    setBulkErrors({});
+    if (!isAdmin || items.length === 0) return;
 
-    for (const entry of items) {
-      try {
-        // Dynamically import the api to list — reuse same endpoint as ListOnEbayModal
-        const { ebayAPI } = await import('../services/api');
+    const missingAsin = items.filter((e) => !String(e.asin || '').trim());
+    let listable = items.filter((e) => String(e.asin || '').trim());
+
+    if (missingAsin.length) {
+      setBulkErrors((prev) => {
+        const next = { ...prev };
+        missingAsin.forEach((e) => {
+          next[e.id] = 'Amazon ASIN daxil edin';
+        });
+        return next;
+      });
+    }
+    if (!listable.length) return;
+
+    if (!ebayAccountId) {
+      setBulkErrors((prev) => {
+        const next = { ...prev };
+        listable.forEach((e) => {
+          next[e.id] = 'eBay hesabı tapılmadı — əvvəlcə eBay-i qoşun';
+        });
+        return next;
+      });
+      return;
+    }
+
+    // One eBay request handles at most BULK_LIST_MAX_ITEMS listings — anything
+    // past that waits for a subsequent "List All" click rather than silently
+    // splitting into multiple eBay requests (which is exactly what this
+    // feature exists to avoid).
+    const overflow = listable.length > BULK_LIST_MAX_ITEMS;
+    if (overflow) listable = listable.slice(0, BULK_LIST_MAX_ITEMS);
+
+    const ids = listable.map((e) => e.id);
+    setBulkListingIds(ids);
+    setBulkErrors((prev) => {
+      const next = { ...prev };
+      listable.forEach((e) => {
+        delete next[e.id];
+      });
+      return next;
+    });
+
+    try {
+      const { ebayAPI } = await import('../services/api');
+
+      const payloadItems = listable.map((entry) => {
         const scraped = entry.scrapedData || {};
-        const itm = entry.item || {};
 
         // Normalize itemSpecifics to object (not array)
         let itemSpecificsObj = null;
@@ -264,35 +355,24 @@ export function BucketDrawer({
           itemSpecificsObj = scraped.itemSpecifics;
         }
 
-        const useRawDewisoHtml = scraped.useRawDewisoHtml === true;
-        const safeDescription = useRawDewisoHtml
-          ? String(scraped.description || itm.title || '').trim()
-          : htmlToPlainText(scraped.description || itm.title || '') || markdownToPlainText(itm.title || '');
-
-        const payload = {
-          title: scraped.title || itm.title || '',
-          description: safeDescription,
-          useRawDewisoHtml,
-          price: scraped.price ?? itm.priceValue ?? 0,
-          quantity: scraped.quantity ?? 1,
+        return {
+          asin: entry.asin,
           categoryId: scraped.categoryId || '',
-          pictureUrls: scraped.pictureUrls || (itm.imageUrl ? [itm.imageUrl] : []),
-          conditionId: scraped.conditionId ?? 1000,
-          currency: scraped.currency || 'USD',
           itemSpecifics: itemSpecificsObj,
-          freeShipping: scraped.freeShipping ?? true,
-          dispatchTimeMax: scraped.dispatchTimeMax ?? 3,
-          postalCode: scraped.postalCode || '',
+          conditionId: scraped.conditionId ?? 1000,
         };
+      });
 
-        const res = await ebayAPI.quickList(payload);
-        const result = res?.data || {};
+      const res = await ebayAPI.bucketBulkList({ ebayAccountId, items: payloadItems });
+      const results = Array.isArray(res?.data?.results) ? res.data.results : [];
 
+      listable.forEach((entry, i) => {
+        const result = results[i] || {};
         if (result.success && result.itemId) {
           onAddSuccessfulListing({
             itemId: result.itemId,
             listingUrl: result.listingUrl,
-            title: payload.title,
+            title: entry.item?.title || 'Listing',
           });
           onRemove(entry.id);
         } else {
@@ -301,14 +381,18 @@ export function BucketDrawer({
             [entry.id]: result?.error || 'Listing failed',
           }));
         }
-      } catch (err) {
-        setBulkErrors((prev) => ({
-          ...prev,
-          [entry.id]: err?.response?.data?.error || err?.message || 'Error',
-        }));
-      } finally {
-        setBulkListingIds((prev) => prev.filter((id) => id !== entry.id));
-      }
+      });
+    } catch (err) {
+      const message = err?.response?.data?.error || err?.message || 'Error';
+      setBulkErrors((prev) => {
+        const next = { ...prev };
+        listable.forEach((e) => {
+          next[e.id] = message;
+        });
+        return next;
+      });
+    } finally {
+      setBulkListingIds([]);
     }
   };
 
@@ -365,6 +449,17 @@ export function BucketDrawer({
                 title="Clear all bucket items"
               >
                 Clear all
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={openSettings}
+                className={`p-1.5 rounded-lg transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-100 text-slate-600'}`}
+                title="Default margin, stock & description template"
+                aria-label="Bulk-listing settings"
+              >
+                <Settings size={17} />
               </button>
             )}
             <button
@@ -436,6 +531,26 @@ export function BucketDrawer({
                             <span className="truncate">{entry.scrapedData.categoryName}</span>
                           )}
                         </div>
+                        {/* Amazon ASIN this item is sourced from — required before bulk
+                            listing (price/stock/description are computed from it).
+                            Bulk listing is admin-only, so non-admins never need this. */}
+                        {isAdmin && (
+                        <input
+                          type="text"
+                          value={entry.asin || ''}
+                          onChange={(e) => onUpdateItem(entry.id, { asin: e.target.value.trim().toUpperCase().slice(0, 10) })}
+                          placeholder="Amazon ASIN (B0...)"
+                          disabled={isRunning}
+                          className={`
+                            mt-1 w-full text-xs rounded-lg border px-2 py-1
+                            disabled:opacity-60
+                            ${isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-200 placeholder-slate-500'
+                              : 'bg-white border-slate-300 text-slate-700 placeholder-slate-400'
+                            }
+                          `}
+                        />
+                        )}
                         {err && (
                           <div className="flex items-center gap-1 mt-1 text-xs text-red-400">
                             <AlertCircle size={11} />
@@ -531,8 +646,8 @@ export function BucketDrawer({
           )}
         </div>
 
-        {/* Footer — List All */}
-        {items.length > 0 && (
+        {/* Footer — List All (bulk-listing is admin-only) */}
+        {isAdmin && items.length > 0 && (
           <div className={`px-4 py-4 border-t ${border} shrink-0`}>
             <button
               type="button"
@@ -559,7 +674,7 @@ export function BucketDrawer({
               )}
             </button>
             <p className={`text-xs text-center mt-2 ${subText}`}>
-              Items will be listed sequentially using your scraped data.
+              Qiymət/stok/təsvir Amazon ASIN-ə və ayarlarınıza görə hesablanır.
             </p>
           </div>
         )}
@@ -580,6 +695,99 @@ export function BucketDrawer({
             }
           }}
         />
+      )}
+
+      {/* Bulk-listing settings modal — default margin/stock/Dewiso template,
+          shared with Checkila Smart's own Amazon Lookup settings. */}
+      {isAdmin && settingsOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm"
+            onClick={() => setSettingsOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            className={`
+              fixed z-[61] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2
+              w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-4
+              ${base} border ${border}
+            `}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm">Bulk-listing ayarları</h3>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className={`p-1 rounded-lg ${isDark ? 'hover:bg-slate-700' : 'hover:bg-slate-100'}`}
+                aria-label="Close settings"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {!ebayAccountId && (
+              <p className="text-xs text-amber-500">eBay hesabı tapılmadı — əvvəlcə eBay-i qoşun.</p>
+            )}
+
+            {loadingSettings || !settingsForm ? (
+              <div className="flex justify-center py-6">
+                <Loader2 size={20} className="animate-spin text-blue-500" />
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${subText}`}>
+                    Default marja (Amazon qiymətinə əlavə edilən profit, $)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={settingsForm.defaultProfitUsd}
+                    onChange={(e) => setSettingsForm((prev) => ({ ...prev, defaultProfitUsd: e.target.value }))}
+                    className={`w-full text-sm rounded-lg border px-3 py-2 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${subText}`}>Default stok</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={settingsForm.defaultStockQty}
+                    onChange={(e) => setSettingsForm((prev) => ({ ...prev, defaultStockQty: e.target.value }))}
+                    className={`w-full text-sm rounded-lg border px-3 py-2 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'}`}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${subText}`}>Default Deviso şablonu</label>
+                  <select
+                    value={settingsForm.defaultDewisoTemplateId}
+                    onChange={(e) => setSettingsForm((prev) => ({ ...prev, defaultDewisoTemplateId: e.target.value }))}
+                    className={`w-full text-sm rounded-lg border px-3 py-2 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'}`}
+                  >
+                    <option value="">Şablon yoxdur (sadə mətn)</option>
+                    {dewisoTemplates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name || `Şablon ${tpl.id}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={saveSettings}
+                  disabled={savingSettings || !ebayAccountId}
+                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  {savingSettings && <Loader2 size={14} className="animate-spin" />}
+                  Yadda saxla
+                </button>
+              </>
+            )}
+          </div>
+        </>
       )}
 
       <style>{`

@@ -392,6 +392,13 @@ export const ebayAPI = {
   startListingJob: (payload) => api.post('/ebay/quick-list/jobs', payload),
   getListingJob: (jobId) => api.get(`/ebay/quick-list/jobs/${encodeURIComponent(jobId)}`),
   inventoryList: (payload) => api.post('/ebay/inventory-list', payload),
+  // EbayBucket.jsx's bulk "List All" — admin-only. Submits every basket item
+  // (each with its recorded Amazon ASIN) in one call; the backend folds them
+  // into a single eBay GraphQL request rather than one eBay call per item.
+  // Priced/described from the account's Amazon Lookup settings (same settings
+  // icon as Checkila Smart) while category/item specifics come from each
+  // item's own eBay-reference scrape. See routes/ebay.js's doc comment.
+  bucketBulkList: (payload) => api.post('/ebay/bucket/bulk-list', payload),
   scheduleListing: (payload) => api.post('/ebay/scheduled-listings', payload),
   getScheduledListings: () => api.get('/ebay/scheduled-listings'),
   cancelScheduledListing: (id) => api.delete(`/ebay/scheduled-listings/${encodeURIComponent(id)}`),
