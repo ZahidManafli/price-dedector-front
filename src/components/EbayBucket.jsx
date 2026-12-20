@@ -287,12 +287,11 @@ export function BucketDrawer({
   // Price/stock/description come from each item's recorded Amazon ASIN + the
   // account's Amazon Lookup settings; category/item specifics stay from the
   // item's own eBay-reference scrape.
-  const BULK_LIST_MAX_ITEMS = 20; // mirrors BULK_CREATE_LISTING_MAX_ITEMS in ebayService.js
   const handleListAll = async () => {
     if (!isAdmin || items.length === 0) return;
 
     const missingAsin = items.filter((e) => !String(e.asin || '').trim());
-    let listable = items.filter((e) => String(e.asin || '').trim());
+    const listable = items.filter((e) => String(e.asin || '').trim());
 
     if (missingAsin.length) {
       setBulkErrors((prev) => {
@@ -315,13 +314,6 @@ export function BucketDrawer({
       });
       return;
     }
-
-    // One eBay request handles at most BULK_LIST_MAX_ITEMS listings — anything
-    // past that waits for a subsequent "List All" click rather than silently
-    // splitting into multiple eBay requests (which is exactly what this
-    // feature exists to avoid).
-    const overflow = listable.length > BULK_LIST_MAX_ITEMS;
-    if (overflow) listable = listable.slice(0, BULK_LIST_MAX_ITEMS);
 
     const ids = listable.map((e) => e.id);
     setBulkListingIds(ids);
