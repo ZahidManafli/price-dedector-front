@@ -650,6 +650,14 @@ export const adminAPI = {
   getProductPriceHistory: (productId) =>
     api.get(`/admin/products/${encodeURIComponent(productId)}/price-history`),
   healPriceDuplicates: () => api.post('/admin/price-duplicates/heal'),
+  // IP / eBay account blocklist (see backend controllers/accessBlockController.js)
+  listBlockedIps: () => api.get('/admin/blocklist/ips'),
+  addBlockedIp: (ipAddress, reason) => api.post('/admin/blocklist/ips', { ipAddress, reason }),
+  removeBlockedIp: (id) => api.delete(`/admin/blocklist/ips/${encodeURIComponent(id)}`),
+  listBlockedEbayAccounts: () => api.get('/admin/blocklist/ebay-accounts'),
+  addBlockedEbayAccount: (payload) => api.post('/admin/blocklist/ebay-accounts', payload),
+  removeBlockedEbayAccount: (id) => api.delete(`/admin/blocklist/ebay-accounts/${encodeURIComponent(id)}`),
+  listAccessBlockEvents: (params = {}) => api.get('/admin/blocklist/events', { params }),
 };
 
 export const referralAPI = {
