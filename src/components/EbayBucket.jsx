@@ -188,8 +188,11 @@ export function BucketDrawer({
   const [bulkErrors, setBulkErrors] = useState({}); // id → error string
 
   // ── Bulk-list settings (shared with Checkila Smart's Amazon Lookup settings —
-  // same ebay_account_amazon_lookup_settings row, see routes/ebay.js) ─────────
-  const [ebayAccountId, setEbayAccountId] = useState(null);
+  // same ebay_account_amazon_lookup_settings row, keyed per eBay account, see
+  // routes/ebay.js) ──────────────────────────────────────────────────────────
+  const [ebayAccounts, setEbayAccounts] = useState([]); // every connected eBay account
+  const [activeEbayAccountId, setActiveEbayAccountId] = useState(null);
+  const [settingsAccountId, setSettingsAccountId] = useState(null); // which account the settings modal is showing/editing
   const [autoListSettings, setAutoListSettings] = useState(null); // full stored settings object, kept around so saving only the 3 fields below never resets the others (adRatePercent, cover image, etc.)
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsForm, setSettingsForm] = useState(null);
@@ -204,7 +207,9 @@ export function BucketDrawer({
       try {
         const { ebayAPI } = await import('../services/api');
         const res = await ebayAPI.getStatus();
-        if (!cancelled) setEbayAccountId(res?.data?.activeEbayAccountId || null);
+        if (cancelled) return;
+        setEbayAccounts(Array.isArray(res?.data?.ebayAccounts) ? res.data.ebayAccounts.filter((a) => a.connected) : []);
+        setActiveEbayAccountId(res?.data?.activeEbayAccountId || null);
       } catch {
         // Bulk-listing will just show "eBay not connected" per item if this never resolves.
       }
@@ -214,8 +219,7 @@ export function BucketDrawer({
     };
   }, [open]);
 
-  const openSettings = useCallback(async () => {
-    setSettingsOpen(true);
+  const loadSettingsForAccount = useCallback(async (ebayAccountId) => {
     if (!ebayAccountId) return;
     setLoadingSettings(true);
     try {
@@ -239,10 +243,25 @@ export function BucketDrawer({
     } finally {
       setLoadingSettings(false);
     }
-  }, [ebayAccountId, dewisoTemplates.length]);
+  }, [dewisoTemplates.length]);
+
+  const openSettings = useCallback(async () => {
+    setSettingsOpen(true);
+    const accountId = activeEbayAccountId;
+    setSettingsAccountId(accountId);
+    await loadSettingsForAccount(accountId);
+  }, [activeEbayAccountId, loadSettingsForAccount]);
+
+  // Switching accounts inside the open modal re-fetches THAT account's own
+  // settings — each connected eBay account keeps independent margin/stock/
+  // Deviso-template defaults, same as Checkila Smart's own settings panel.
+  const handleSettingsAccountChange = useCallback(async (accountId) => {
+    setSettingsAccountId(accountId);
+    await loadSettingsForAccount(accountId);
+  }, [loadSettingsForAccount]);
 
   const saveSettings = useCallback(async () => {
-    if (!ebayAccountId || !settingsForm) return;
+    if (!settingsAccountId || !settingsForm) return;
     setSavingSettings(true);
     try {
       const { ebayAPI } = await import('../services/api');
@@ -252,7 +271,7 @@ export function BucketDrawer({
       // Smart's own settings panel) are preserved, not silently reset.
       const res = await ebayAPI.saveAmazonLookupSettings({
         ...(autoListSettings || {}),
-        ebayAccountId,
+        ebayAccountId: settingsAccountId,
         defaultStockQty: Math.max(1, Math.round(Number(settingsForm.defaultStockQty)) || 1),
         defaultProfitUsd: Math.max(0, Number(settingsForm.defaultProfitUsd) || 0),
         defaultDewisoTemplateId: settingsForm.defaultDewisoTemplateId || null,
@@ -262,7 +281,7 @@ export function BucketDrawer({
     } finally {
       setSavingSettings(false);
     }
-  }, [ebayAccountId, settingsForm, autoListSettings]);
+  }, [settingsAccountId, settingsForm, autoListSettings]);
 
   // Open modal for a single bucket item
   const handleOpenItem = (entry) => {
@@ -285,14 +304,24 @@ export function BucketDrawer({
   // (see POST /ebay/bucket/bulk-list's doc comment in routes/ebay.js), so the
   // backend still makes one real eBay request per item under the hood —
   // sequential, but invisible to this UI, which only waits on its own single call.
-  // Price/stock/description come from each item's recorded Amazon ASIN + the
-  // account's Amazon Lookup settings; category/item specifics stay from the
-  // item's own eBay-reference scrape.
+  // Price/stock/description come from each item's recorded Amazon ASIN + THAT
+  // item's own eBay account's Amazon Lookup settings (items can target
+  // different connected accounts in the same click); category/item specifics
+  // stay from the item's own eBay-reference scrape.
+  // Each item lists to its own chosen eBay account (per-row selector below),
+  // falling back to the active account when the item never had one picked.
+  const resolveItemEbayAccountId = useCallback(
+    (entry) => entry.ebayAccountId || activeEbayAccountId || null,
+    [activeEbayAccountId]
+  );
+
   const handleListAll = async () => {
     if (!isAdmin || items.length === 0) return;
 
     const missingAsin = items.filter((e) => !String(e.asin || '').trim());
-    const listable = items.filter((e) => String(e.asin || '').trim());
+    const candidates = items.filter((e) => String(e.asin || '').trim());
+    const missingAccount = candidates.filter((e) => !resolveItemEbayAccountId(e));
+    const listable = candidates.filter((e) => resolveItemEbayAccountId(e));
 
     if (missingAsin.length) {
       setBulkErrors((prev) => {
@@ -303,18 +332,16 @@ export function BucketDrawer({
         return next;
       });
     }
-    if (!listable.length) return;
-
-    if (!ebayAccountId) {
+    if (missingAccount.length) {
       setBulkErrors((prev) => {
         const next = { ...prev };
-        listable.forEach((e) => {
+        missingAccount.forEach((e) => {
           next[e.id] = 'eBay hesabı tapılmadı — əvvəlcə eBay-i qoşun';
         });
         return next;
       });
-      return;
     }
+    if (!listable.length) return;
 
     const ids = listable.map((e) => e.id);
     setBulkListingIds(ids);
@@ -353,10 +380,11 @@ export function BucketDrawer({
           categoryId: scraped.categoryId || '',
           itemSpecifics: itemSpecificsObj,
           conditionId: scraped.conditionId ?? 1000,
+          ebayAccountId: resolveItemEbayAccountId(entry),
         };
       });
 
-      const res = await ebayAPI.bucketBulkList({ ebayAccountId, items: payloadItems });
+      const res = await ebayAPI.bucketBulkList({ items: payloadItems });
       const results = Array.isArray(res?.data?.results) ? res.data.results : [];
 
       listable.forEach((entry, i) => {
@@ -544,6 +572,31 @@ export function BucketDrawer({
                           `}
                         />
                         )}
+                        {/* Which connected eBay account THIS item lists to — only
+                            shown once there's more than one to choose between;
+                            defaults to the active account until overridden. */}
+                        {isAdmin && ebayAccounts.length > 1 && (
+                        <select
+                          value={resolveItemEbayAccountId(entry) || ''}
+                          onChange={(e) => onUpdateItem(entry.id, { ebayAccountId: e.target.value })}
+                          disabled={isRunning}
+                          className={`
+                            mt-1 w-full text-xs rounded-lg border px-2 py-1
+                            disabled:opacity-60
+                            ${isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-200'
+                              : 'bg-white border-slate-300 text-slate-700'
+                            }
+                          `}
+                        >
+                          {ebayAccounts.map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.connectionName || acc.username || acc.profileUserId || acc.id}
+                              {acc.id === activeEbayAccountId ? ' (aktiv)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                        )}
                         {err && (
                           <div className="flex items-center gap-1 mt-1 text-xs text-red-400">
                             <AlertCircle size={11} />
@@ -678,6 +731,7 @@ export function BucketDrawer({
         <ListOnEbayModal
           item={activeModal.item}
           scrapedOverride={activeModal.scrapedData}
+          asin={activeModal.asin}
           isDark={isDark}
           onClose={() => setActiveModal(null)}
           onSuccess={(result) => handleSingleListSuccess(activeModal, result)}
@@ -718,8 +772,28 @@ export function BucketDrawer({
               </button>
             </div>
 
-            {!ebayAccountId && (
+            {!settingsAccountId && (
               <p className="text-xs text-amber-500">eBay hesabı tapılmadı — əvvəlcə eBay-i qoşun.</p>
+            )}
+
+            {/* Each connected eBay account has its own margin/stock/Deviso
+                defaults — switching here reloads that account's own row. */}
+            {ebayAccounts.length > 1 && (
+              <div>
+                <label className={`block text-xs font-medium mb-1 ${subText}`}>eBay hesabı</label>
+                <select
+                  value={settingsAccountId || ''}
+                  onChange={(e) => handleSettingsAccountChange(e.target.value)}
+                  className={`w-full text-sm rounded-lg border px-3 py-2 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-300'}`}
+                >
+                  {ebayAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.connectionName || acc.username || acc.profileUserId || acc.id}
+                      {acc.id === activeEbayAccountId ? ' (aktiv)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
             )}
 
             {loadingSettings || !settingsForm ? (
@@ -771,7 +845,7 @@ export function BucketDrawer({
                 <button
                   type="button"
                   onClick={saveSettings}
-                  disabled={savingSettings || !ebayAccountId}
+                  disabled={savingSettings || !settingsAccountId}
                   className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
                 >
                   {savingSettings && <Loader2 size={14} className="animate-spin" />}

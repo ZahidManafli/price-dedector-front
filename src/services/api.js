@@ -393,12 +393,17 @@ export const ebayAPI = {
   getListingJob: (jobId) => api.get(`/ebay/quick-list/jobs/${encodeURIComponent(jobId)}`),
   inventoryList: (payload) => api.post('/ebay/inventory-list', payload),
   // EbayBucket.jsx's bulk "List All" — admin-only. Submits every basket item
-  // (each with its recorded Amazon ASIN) in one call; the backend folds them
-  // into a single eBay GraphQL request rather than one eBay call per item.
-  // Priced/described from the account's Amazon Lookup settings (same settings
-  // icon as Checkila Smart) while category/item specifics come from each
-  // item's own eBay-reference scrape. See routes/ebay.js's doc comment.
+  // (each with its recorded Amazon ASIN and its own target eBay account) in
+  // one call; the backend groups them per account and still makes one real
+  // eBay GraphQL request per item (sequentially) under the hood — see
+  // routes/ebay.js's doc comment. Priced/described from that item's own
+  // account's Amazon Lookup settings (same settings icon as Checkila Smart)
+  // while category/item specifics come from each item's own eBay-reference
+  // scrape, AI-filled/corrected against eBay's taxonomy the same way.
   bucketBulkList: (payload) => api.post('/ebay/bucket/bulk-list', payload),
+  // ListOnEbayModal.jsx — same AI item-specifics pipeline Checkila Smart's
+  // Amazon Lookup already has, generalized for the plain "List on eBay" flow.
+  aiFillItemSpecifics: (payload) => api.post('/ebay/item-specifics/ai-fill', payload),
   scheduleListing: (payload) => api.post('/ebay/scheduled-listings', payload),
   getScheduledListings: () => api.get('/ebay/scheduled-listings'),
   cancelScheduledListing: (id) => api.delete(`/ebay/scheduled-listings/${encodeURIComponent(id)}`),

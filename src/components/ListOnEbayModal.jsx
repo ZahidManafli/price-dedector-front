@@ -37,6 +37,7 @@ import { setListingJobHidden, subscribeListingJobs, trackListingJob } from '../u
 import { ebayAPI } from '../services/api';
 import ScheduleListingModal from './ScheduleListingModal';
 import ImageEditModal from './ImageEditModal';
+import EbayAspectsModal from './EbayAspectsModal';
 import Quill from 'quill';
 import 'quill/dist/quill.snow.css';
 
@@ -100,11 +101,13 @@ function ensureItemOriginSpec(list) {
 /**
  * @param {object}   item            - The raw eBay browse result item
  * @param {object}  [scrapedOverride] - Pre-scraped data from bucket (skips re-scrape)
+ * @param {string}  [asin]           - Amazon ASIN this bucket item is sourced from, if any —
+ *                                     unlocks the richer Amazon-attribute item-specifics fill.
  * @param {boolean}  isDark
  * @param {function} onClose
  * @param {function} [onSuccess]     - Called with listing result on successful list
  */
-export default function ListOnEbayModal({ item, scrapedOverride, onClose, isDark, onSuccess, onUpdateItem }) {
+export default function ListOnEbayModal({ item, scrapedOverride, asin, onClose, isDark, onSuccess, onUpdateItem }) {
   const { t } = useTranslation();
   // If scrapedOverride is present, we are editing a bucket item
   const isEditBucketItem = !!scrapedOverride && typeof onUpdateItem === 'function';
@@ -131,6 +134,15 @@ export default function ListOnEbayModal({ item, scrapedOverride, onClose, isDark
   });
   const [loadingPolicies, setLoadingPolicies] = useState(false);
   const [itemSpecifics, setItemSpecifics] = useState([]);
+  // Same AI item-specifics pipeline Checkila Smart's Amazon Lookup has —
+  // taxonomyAspects feeds EbayAspectsModal (eBay's own per-category allowed
+  // values, for the seller to override any field by hand); the two "from"
+  // arrays mark which field names AI touched, for the Amazon/AI badges below.
+  const [taxonomyAspects, setTaxonomyAspects] = useState([]);
+  const [itemSpecificsFromAmazon, setItemSpecificsFromAmazon] = useState([]);
+  const [itemSpecificsFromAi, setItemSpecificsFromAi] = useState([]);
+  const [aspectsModalOpen, setAspectsModalOpen] = useState(false);
+  const [loadingAiFill, setLoadingAiFill] = useState(false);
   const [displayUrls, setDisplayUrls] = useState([]);
   const [maxDimensionImageUrls, setmaxDimensionImageUrls] = useState([]);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
@@ -279,6 +291,80 @@ export default function ListOnEbayModal({ item, scrapedOverride, onClose, isDark
     const fulfillmentPolicyId = bpIds.shippingPolicyId || sellerPolicies.fulfillmentPolicies[0]?.fulfillmentPolicyId || '';
     setForm((prev) => ({ ...prev, paymentPolicyId, returnPolicyId, fulfillmentPolicyId }));
   }, [sellerPolicies]);
+
+  // ── 3b. AI item specifics fill ────────────────────────────────────────────
+  // Same pipeline as Checkila Smart's /amazon-lookup/prepare: verifies/
+  // corrects whatever the reference-listing scrape already put in
+  // itemSpecifics against the real product, then asks AI to pick, per
+  // still-empty eBay-taxonomy field, one value from that field's own
+  // allowed-values list. Runs once per resolved category — not on every
+  // keystroke — so editing title/description afterward doesn't re-trigger
+  // (and re-charge) it; changing Category ID by hand does, since a new
+  // category genuinely means a new aspect list.
+  useEffect(() => {
+    const categoryId = form.categoryId;
+    if (!categoryId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingAiFill(true);
+        const currentSpecifics = {};
+        itemSpecifics.forEach((s) => {
+          const name = String(s?.name || s?.label || '').trim();
+          const value = String(s?.value || '').trim();
+          if (name && value) currentSpecifics[name] = value;
+        });
+        const res = await ebayAPI.aiFillItemSpecifics({
+          categoryId,
+          title: form.title,
+          description: form.description,
+          currentSpecifics,
+          asin: asin || item?.asin || scrapedOverride?.asin || '',
+        });
+        if (cancelled) return;
+        const data = res?.data || {};
+        setTaxonomyAspects(Array.isArray(data.taxonomyAspects) ? data.taxonomyAspects : []);
+        setItemSpecificsFromAmazon(Array.isArray(data.itemSpecificsFromAmazon) ? data.itemSpecificsFromAmazon : []);
+        setItemSpecificsFromAi(Array.isArray(data.itemSpecificsFromAi) ? data.itemSpecificsFromAi : []);
+        if (data.itemSpecifics && typeof data.itemSpecifics === 'object') {
+          setItemSpecifics((prev) => {
+            const next = prev.map((s) => ({ ...s }));
+            Object.entries(data.itemSpecifics).forEach(([name, value]) => {
+              if (!value) return;
+              const idx = next.findIndex((s) => String(s?.name || s?.label || '').trim().toLowerCase() === name.trim().toLowerCase());
+              if (idx >= 0) {
+                if (!String(next[idx].value || '').trim()) next[idx] = { ...next[idx], value };
+              } else {
+                next.push({ name, label: name, value });
+              }
+            });
+            return next;
+          });
+        }
+      } catch (err) {
+        console.warn('[ListOnEbayModal] AI item specifics fill failed (non-fatal):', err?.message);
+      } finally {
+        if (!cancelled) setLoadingAiFill(false);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.categoryId]);
+
+  // Used by EbayAspectsModal's onPick(name, value) — unlike
+  // handleItemSpecificChange (which edits by array index), this looks the
+  // field up by name since the aspects modal only knows field names.
+  const updateSpecByName = (name, value) => {
+    setItemSpecifics((prev) => {
+      const idx = prev.findIndex((s) => String(s?.name || s?.label || '').trim().toLowerCase() === name.trim().toLowerCase());
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], value };
+        return next;
+      }
+      return [...prev, { name, label: name, value }];
+    });
+  };
 
   // Initialize Quill editor once
   useEffect(() => {
@@ -859,11 +945,34 @@ export default function ListOnEbayModal({ item, scrapedOverride, onClose, isDark
                       </div>
                     </section>
 
-                    {(loadingSpecifics || itemSpecifics.length > 0) && (
+                    {(loadingSpecifics || loadingAiFill || itemSpecifics.length > 0) && (
                       <section className={sectionBox}>
-                        <SectionTitle icon={ListChecks} extra={loadingSpecifics ? <Loader2 size={14} className="animate-spin text-indigo-500" /> : <span className={`text-xs ${muted}`}>{itemSpecifics.length}</span>}>
-                          {t('listingModal.ui.specificsTitle')}
-                        </SectionTitle>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <SectionTitle icon={ListChecks} extra={(loadingSpecifics || loadingAiFill) ? <Loader2 size={14} className="animate-spin text-indigo-500" /> : <span className={`text-xs ${muted}`}>{itemSpecifics.length}</span>}>
+                            {t('listingModal.ui.specificsTitle')}
+                          </SectionTitle>
+                          {taxonomyAspects.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setAspectsModalOpen(true)}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${isDark ? 'border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/10' : 'border-indigo-200 text-indigo-600 hover:bg-indigo-50'}`}
+                            >
+                              eBay aspect-ləri ({taxonomyAspects.length})
+                            </button>
+                          )}
+                        </div>
+                        {aspectsModalOpen && (
+                          <EbayAspectsModal
+                            aspects={taxonomyAspects}
+                            values={Object.fromEntries(itemSpecifics.map((s) => [s.name || s.label, s.value || '']))}
+                            fromAmazon={itemSpecificsFromAmazon}
+                            fromAi={itemSpecificsFromAi}
+                            categoryId={form.categoryId}
+                            isDark={isDark}
+                            onPick={updateSpecByName}
+                            onClose={() => setAspectsModalOpen(false)}
+                          />
+                        )}
                         {loadingSpecifics && itemSpecifics.length === 0 ? (
                           <p className={`text-xs ${muted}`}>{t('listingModal.ui.loadingSpecifics')}</p>
                         ) : (
@@ -873,9 +982,31 @@ export default function ListOnEbayModal({ item, scrapedOverride, onClose, isDark
                               const specValue = spec.value || '';
                               const isOrigin = isItemOriginSpec(spec);
                               const originOptions = COUNTRY_OPTIONS.includes(specValue) ? COUNTRY_OPTIONS : [specValue, ...COUNTRY_OPTIONS].filter(Boolean);
+                              const taxonomyAspect = taxonomyAspects.find((a) => a.name === specLabel);
+                              const selectableValues = taxonomyAspect?.mode === 'SELECTION_ONLY' ? taxonomyAspect.values : null;
+                              const fromAmazon = itemSpecificsFromAmazon.includes(specLabel);
+                              const fromAi = itemSpecificsFromAi.includes(specLabel);
                               return (
                                 <div key={`${specLabel}-${i}`} className={`grid grid-cols-2 items-center gap-3 px-3 py-2 ${isDark ? 'bg-slate-950/40' : 'bg-white'}`}>
-                                  <span className={`font-medium ${muted}`}>{specLabel}</span>
+                                  <span className={`flex items-center gap-1 font-medium ${muted}`} title={specLabel}>
+                                    <span className="truncate">{specLabel}</span>
+                                    {fromAmazon && (
+                                      <span
+                                        title="Amazon məhsul məlumatından avtomatik dolduruldu — yoxlayın"
+                                        className={`shrink-0 rounded px-1 text-[9px] font-semibold uppercase ${isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-50 text-amber-700'}`}
+                                      >
+                                        Amazon
+                                      </span>
+                                    )}
+                                    {fromAi && (
+                                      <span
+                                        title="OpenAI tərəfindən eBay-in təqdim etdiyi siyahıdan seçildi — yoxlayın"
+                                        className={`shrink-0 rounded px-1 text-[9px] font-semibold uppercase ${isDark ? 'bg-indigo-500/15 text-indigo-300' : 'bg-indigo-50 text-indigo-700'}`}
+                                      >
+                                        AI
+                                      </span>
+                                    )}
+                                  </span>
                                   {isOrigin ? (
                                     <select
                                       value={specValue || COUNTRY_OPTIONS[0]}
@@ -884,6 +1015,16 @@ export default function ListOnEbayModal({ item, scrapedOverride, onClose, isDark
                                       className={`w-full rounded-lg border px-2 py-1 text-xs outline-none ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white text-slate-800'}`}
                                     >
                                       {originOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                                    </select>
+                                  ) : selectableValues && selectableValues.length > 0 ? (
+                                    <select
+                                      value={specValue}
+                                      onChange={(e) => handleItemSpecificChange(i, e.target.value)}
+                                      disabled={submitting}
+                                      className={`w-full rounded-lg border px-2 py-1 text-xs outline-none ${isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-300 bg-white text-slate-800'}`}
+                                    >
+                                      <option value="">— seçin —</option>
+                                      {selectableValues.map((v) => <option key={v} value={v}>{v}</option>)}
                                     </select>
                                   ) : (
                                     <span className={`truncate ${strong}`} title={specValue}>{specValue}</span>
