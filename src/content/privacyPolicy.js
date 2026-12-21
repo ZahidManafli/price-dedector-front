@@ -4,8 +4,8 @@
 // IMPORTANT: bump PRIVACY_POLICY_VERSION whenever the text changes in a way users
 // must re-accept. Every logged-in user whose stored version differs will see the
 // consent modal again on their next visit.
-export const PRIVACY_POLICY_VERSION = '2026-11-15';
-export const PRIVACY_POLICY_EFFECTIVE = { en: 'November 15, 2026', az: '15 noyabr 2026' };
+export const PRIVACY_POLICY_VERSION = '2026-12-21';
+export const PRIVACY_POLICY_EFFECTIVE = { en: 'December 21, 2026', az: '21 dekabr 2026' };
 
 const CONTACT = {
   email: 'checkilanotify@gmail.com',
@@ -190,15 +190,29 @@ const en = [
     ],
   },
   {
+    id: 'enforcement',
+    title: '17. Blocking of IP addresses and eBay accounts',
+    body: [
+      'To protect the Services, our staff and our other users, Checkila may, at its discretion, block an IP address and/or a connected eBay seller account where we determine it has been used to abuse the Services, evade an existing block, harass or abuse our staff or other users, or otherwise breach these terms.',
+      { list: [
+        'A blocked IP address cannot register a new account, log in to an existing account, or otherwise use the Services for as long as the block is in place.',
+        'A blocked eBay account cannot be connected to any Checkila account, whether it is a new connection attempt or one already connected at the time it is blocked.',
+        'If an account is found to be using a blocked IP address or a blocked eBay account — including by registering a new account from a different IP and connecting the blocked eBay account to it — that account is automatically suspended. Any unused portion of its current paid billing period is refunded automatically through our payment provider, calculated on a pro-rata, days-used basis (the amount already paid for the period, reduced in proportion to the days of that period already used), and the reason for the suspension is recorded in our records.',
+        'Where a suspension results from a breach such as abusive or threatening conduct toward our staff, it is a final decision at the end of the then-current billing period and is not reversed or reconsidered.',
+      ] },
+      'This section does not reduce any of your rights under section 12; you may still request a copy of your data or its deletion even if your account has been blocked.',
+    ],
+  },
+  {
     id: 'changes',
-    title: '17. Changes to this Policy',
+    title: '18. Changes to this Policy',
     body: [
       'We may update this Policy from time to time. The date and version at the top show when it was last changed. If the changes are material, we will notify you in the application and ask you to read and accept the updated Policy before continuing to use the Services.',
     ],
   },
   {
     id: 'contact',
-    title: '18. Contact us',
+    title: '19. Contact us',
     body: [
       `Email: ${CONTACT.email}`,
       `Phone: ${CONTACT.phone}`,
@@ -382,15 +396,29 @@ const az = [
     ],
   },
   {
+    id: 'enforcement',
+    title: '17. IP ünvanlarının və eBay hesablarının bloklanması',
+    body: [
+      'Xidmətləri, əməkdaşlarımızı və digər istifadəçilərimizi qorumaq üçün Checkila öz mülahizəsi ilə Xidmətlərin sui-istifadəsi, mövcud bir blokdan yayınma cəhdi, əməkdaşlarımıza və ya digər istifadəçilərə qarşı hədə-qorxu və ya kobud davranış, yaxud bu şərtlərin digər pozuntusu aşkar edildikdə IP ünvanını və/və ya qoşulmuş eBay satıcı hesabını bloklaya bilər.',
+      { list: [
+        'Bloklanmış IP ünvanından blok qüvvədə olduğu müddətdə nə yeni hesab qeydiyyatdan keçirmək, nə mövcud hesaba daxil olmaq, nə də Xidmətlərdən başqa şəkildə istifadə etmək mümkün deyil.',
+        'Bloklanmış eBay hesabı heç bir Checkila hesabına qoşula bilməz — bu, yeni qoşulma cəhdi olsun, bloklandığı anda artıq qoşulmuş olsun, fərq etmir.',
+        'Hesabın bloklanmış IP ünvanından və ya bloklanmış eBay hesabından istifadə etdiyi aşkar edilərsə — o cümlədən başqa IP ünvanından yeni hesab açıb bloklanmış eBay hesabını ona qoşmaqla — həmin hesab avtomatik olaraq bloklanır. Cari ödənişli dövrün istifadə edilməmiş hissəsi ödəniş provayderimiz vasitəsilə avtomatik, gündəlik istifadəyə əsaslanan mütənasib (pro-rata) formada geri ödənilir (ödənilmiş məbləğ, dövrün artıq istifadə edilmiş günlərinə mütənasib azaldılır), bloklanma səbəbi isə qeydlərimizdə saxlanılır.',
+        'Bloklanma əməkdaşlarımıza qarşı kobud, hədəedici və ya sərt davranış kimi pozuntudan irəli gəldikdə, bu, cari ödənişli dövr başa çatdıqdan sonra qüvvəyə minən son qərardır və geri qaytarılmır, yenidən baxılmır.',
+      ] },
+      'Bu bölmə 12-ci bölmədə göstərilən hüquqlarınızı azaltmır; hesabınız bloklanmış olsa belə, məlumatlarınızın surətini və ya silinməsini tələb edə bilərsiniz.',
+    ],
+  },
+  {
     id: 'changes',
-    title: '17. Siyasətdəki dəyişikliklər',
+    title: '18. Siyasətdəki dəyişikliklər',
     body: [
       'Bu Siyasəti vaxtaşırı yeniləyə bilərik. Yuxarıdakı tarix və versiya son dəyişikliyi göstərir. Dəyişikliklər əhəmiyyətlidirsə, sizi tətbiqdə xəbərdar edəcəyik və Xidmətlərdən istifadəyə davam etməzdən əvvəl yenilənmiş Siyasəti oxuyub qəbul etməyinizi xahiş edəcəyik.',
     ],
   },
   {
     id: 'contact',
-    title: '18. Əlaqə',
+    title: '19. Əlaqə',
     body: [
       `E-poçt: ${CONTACT.email}`,
       `Telefon: ${CONTACT.phone}`,
