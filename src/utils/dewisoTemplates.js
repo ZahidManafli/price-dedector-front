@@ -5,6 +5,32 @@
 // is automatically picked up everywhere, instead of risking two copies
 // drifting apart.
 
+// Every built-in template's footer reads "Free ebay template editor by
+// <b>checkila.com</b>" (see ONE_COL_BODY/TWO_COL_BODY in DewisoPage.jsx and
+// every entry below). Rather than matching that exact text — which breaks
+// the moment it's already been personalized once — this targets the
+// STRUCTURAL slot (the <b> inside #copyright-part) and always overwrites it
+// with the given store name, whatever text currently sits there. A no-op for
+// any template without a #copyright-part (a custom "own html" upload).
+// Mirrors services/dewisoTemplateFiller.js's personalizeFooterBranding on the
+// backend (used when a saved template is filled for an actual listing).
+export function personalizeDewisoFooter(fullHtml, storeName) {
+  const name = String(storeName || '').trim();
+  if (!name || !fullHtml) return fullHtml;
+  try {
+    const doc = new DOMParser().parseFromString(fullHtml, 'text/html');
+    const boldEl = doc.querySelector('#copyright-part b');
+    if (!boldEl) return fullHtml;
+    boldEl.textContent = name;
+    Array.from(boldEl.parentNode?.childNodes || []).forEach((node) => {
+      if (node !== boldEl && node.nodeType === Node.TEXT_NODE) node.textContent = '';
+    });
+    return `<!doctype html>${doc.documentElement.outerHTML}`;
+  } catch {
+    return fullHtml;
+  }
+}
+
 export function buildFullHtml(bodyHtml, { navBg, navText, contentBg, contentText }) {
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8">

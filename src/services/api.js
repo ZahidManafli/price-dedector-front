@@ -558,7 +558,7 @@ export const dewisoAPI = {
     api.post('/dewiso/images/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
-  autoBuild: ({ amazonUrl, imageCount }) => api.post('/dewiso/auto-build', { amazonUrl, imageCount }),
+  autoBuild: ({ amazonUrl, templateHtml }) => api.post('/dewiso/auto-build', { amazonUrl, templateHtml }),
 };
 
 // Checkila mascot — see components/CheckilaMascot.jsx. Available to every

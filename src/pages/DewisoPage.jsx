@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dewisoAPI } from '../services/api';
+import { dewisoAPI, ebayAPI } from '../services/api';
 import Alert from '../components/Alert';
 import TutorialVideoButton from '../components/TutorialVideoButton';
 import { useTheme } from '../context/ThemeContext';
@@ -8,6 +8,7 @@ import { Sparkles, X, Loader2, Trash2 } from 'lucide-react';
 import {
   buildFullHtml,
   buildOwnHtmlFullHtml,
+  personalizeDewisoFooter,
   CHECKILA_TEMPLATES,
   TWO_IMAGE_TEMPLATES,
   THREE_IMAGE_TEMPLATES,
@@ -487,6 +488,27 @@ export default function DewisoPage() {
   // Alert
   const [alert, setAlert] = useState(null);
 
+  // The active eBay account's display name — every built-in template's
+  // footer credits "checkila.com"; this is shown in its place instead (see
+  // personalizeDewisoFooter in utils/dewisoTemplates.js), both here in the
+  // live editor and (resolved per listing's own target account) wherever a
+  // saved template actually gets used to list a product.
+  const [activeStoreName, setActiveStoreName] = useState('');
+  const activeStoreNameRef = useRef('');
+  useEffect(() => {
+    activeStoreNameRef.current = activeStoreName;
+  }, [activeStoreName]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await ebayAPI.getStatus();
+        setActiveStoreName(res?.data?.activeAccountLabel || '');
+      } catch {
+        // Non-critical — footer just keeps crediting checkila.com.
+      }
+    })();
+  }, []);
+
   // Iframe ref (the live editable preview lives inside an iframe so it has
   // its own document — this is the key to keeping focus stable)
   const iframeRef = useRef(null);
@@ -515,20 +537,28 @@ export default function DewisoPage() {
 
   /* ── Full HTML for download/copy ── */
   const fullHtml = useMemo(
-    () => (layout === 'own_html'
-      ? buildOwnHtmlFullHtml(bodyHtml, ownHtmlHead)
-      : buildFullHtml(bodyHtml, { navBg, navText, contentBg, contentText })),
-    [layout, bodyHtml, navBg, navText, contentBg, contentText, ownHtmlHead]
+    () => personalizeDewisoFooter(
+      layout === 'own_html'
+        ? buildOwnHtmlFullHtml(bodyHtml, ownHtmlHead)
+        : buildFullHtml(bodyHtml, { navBg, navText, contentBg, contentText }),
+      activeStoreName
+    ),
+    [layout, bodyHtml, navBg, navText, contentBg, contentText, ownHtmlHead, activeStoreName]
   );
 
   /* ── Write content into iframe ──
      We write the full themed page into the iframe but also set it
-     contenteditable so the user can edit directly inside. */
+     contenteditable so the user can edit directly inside. Every write is
+     branded with the active eBay account's name in place of the template's
+     default "checkila.com" footer credit (personalizeDewisoFooter) — reading
+     activeStoreNameRef instead of taking activeStoreName as a dependency
+     keeps this callback's identity stable, since every writeIframe call site
+     already re-renders on its own trigger. */
   const writeIframe = useCallback((html) => {
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
     doc.open();
-    doc.write(html);
+    doc.write(personalizeDewisoFooter(html, activeStoreNameRef.current));
     doc.close();
     // Make body editable
     doc.body.contentEditable = 'true';
@@ -571,6 +601,21 @@ export default function DewisoPage() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The initial write above usually happens before the active-account fetch
+  // resolves (footer still credits "checkila.com" at that point) — once it
+  // resolves, patch the already-live iframe directly instead of doing a full
+  // rewrite, so nothing the user may have already started editing is lost.
+  useEffect(() => {
+    if (!activeStoreName) return;
+    const doc = iframeRef.current?.contentDocument;
+    const boldEl = doc?.querySelector?.('#copyright-part b');
+    if (!boldEl) return;
+    boldEl.textContent = activeStoreName;
+    Array.from(boldEl.parentNode?.childNodes || []).forEach((node) => {
+      if (node !== boldEl && node.nodeType === Node.TEXT_NODE) node.textContent = '';
+    });
+  }, [activeStoreName]);
 
   /* ── Live-update CSS vars in iframe when colors change ──
      Instead of full writeIframe (which destroys edits), we just patch
@@ -739,24 +784,16 @@ export default function DewisoPage() {
     }));
   };
 
-  // How many image slots the CURRENTLY LOADED template actually has — derived
-  // from the real HTML, not from which gallery tab happens to be highlighted.
-  // A saved template's own image count has no relationship to the browse-tab
-  // state (loadFromHistory/loadCheckilaTemplate never touch templateTab), so
-  // using the tab here was asking the backend for the wrong number of images
-  // and leaving the rest of the gallery stuck on the previous product's
-  // photos. The backend uses this to know exactly how many Amazon images to
-  // pull/re-host (see routes/dewiso.js's POST /auto-build).
-  const loadedImageCount = useMemo(() => {
-    try {
-      const parsed = new DOMParser().parseFromString(bodyHtml || '', 'text/html');
-      const count = parsed.querySelectorAll('#image-gallery img').length;
-      return Math.min(3, Math.max(1, count || 1));
-    } catch {
-      return 1;
-    }
-  }, [bodyHtml]);
-
+  // The backend figures out everything itself from the template's own HTML
+  // (routes/dewiso.js's POST /auto-build, via services/dewisoTemplateFiller.js):
+  // a built-in template (using the #title-part/#description-part/
+  // #image-gallery id convention) is spliced deterministically; the user's
+  // own uploaded "own html" template, which has no such ids, is filled by
+  // sending its real structure to OpenAI instead. Either way it comes back as
+  // one complete filled body — replacing bodyHtml wholesale with it is
+  // exactly equivalent to the old per-field DOM splice for a built-in
+  // template (that's still exactly what happens server-side), and is the
+  // only option that can work at all for a custom one.
   const handleAutoBuild = async () => {
     const amazonUrl = autoBuildUrl.trim();
     if (!amazonUrl) return;
@@ -764,49 +801,12 @@ export default function DewisoPage() {
     setAutoBuildLoading(true);
     setAutoBuildError('');
     try {
-      const res = await dewisoAPI.autoBuild({ amazonUrl, imageCount: loadedImageCount });
-      const { title, description, images } = res?.data || {};
+      const res = await dewisoAPI.autoBuild({ amazonUrl, templateHtml: bodyHtml });
+      const { html, images } = res?.data || {};
+      if (!html) throw new Error('Editor is not ready yet');
 
-      const doc = iframeRef.current?.contentDocument;
-      if (!doc) throw new Error('Editor is not ready yet');
-
-      const titleEl = doc.querySelector('#title-part h1');
-      if (titleEl && title) titleEl.textContent = title;
-
-      // A hand-edited saved template's #description-part can contain
-      // ANYTHING — multiple <p>s, <div>s (contentEditable's default
-      // paragraph separator), <br>-separated bare text, bullet lists, or a
-      // mix, depending entirely on how that description was typed/pasted
-      // last time (even the built-in templates ship with more than one
-      // paragraph plus a bullet list, not just one clean <p>). Trying to
-      // find and update "the" existing paragraph kept leaving some of that
-      // old structure's text behind. The only fully reliable fix: wipe
-      // #description-part's contents entirely and rebuild it from scratch.
-      // The backend returns one rewritten bullet per line (newline-
-      // separated) when Amazon's "About this item" had its own bullets, so
-      // each line becomes its own fresh paragraph — same bullet count and
-      // structure as the real listing, just with rewritten text.
-      const descriptionContainer = doc.querySelector('#description-part');
-      if (descriptionContainer && description) {
-        descriptionContainer.innerHTML = '';
-        const lines = String(description).split('\n').map((line) => line.trim()).filter(Boolean);
-        (lines.length ? lines : [String(description)]).forEach((line) => {
-          const p = doc.createElement('p');
-          p.textContent = line;
-          descriptionContainer.appendChild(p);
-        });
-      }
-
-      // Every gallery slot gets a fresh image — images.length now always
-      // matches imageEls.length since we requested exactly loadedImageCount,
-      // but the `if (!url) return` guard stays as a defensive fallback.
-      const imageEls = doc.querySelectorAll('#image-gallery img');
-      imageEls.forEach((img, index) => {
-        const url = images?.[index];
-        if (!url) return;
-        img.src = url;
-        if (title) img.alt = title;
-      });
+      setBodyHtml(html);
+      writeIframe(layout === 'own_html' ? buildOwnHtmlFullHtml(html, ownHtmlHead) : buildFullHtml(html, { navBg, navText, contentBg, contentText }));
 
       // Keep the sidebar's uploaded-images list (persisted as meta.images on
       // save) in sync too, so re-saving this template afterward doesn't
@@ -815,7 +815,6 @@ export default function DewisoPage() {
         setUploadedImages(images);
       }
 
-      setBodyHtml(doc.body.innerHTML);
       setAutoBuildOpen(false);
       setAutoBuildUrl('');
       setAlert({ type: 'success', message: t('dewisoPage.autoBuildSuccess') });
@@ -1166,7 +1165,7 @@ export default function DewisoPage() {
             </div>
 
             <p className={`text-xs mb-3 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              {t('dewisoPage.autoBuildHint', { count: loadedImageCount })}
+              {t('dewisoPage.autoBuildHint')}
             </p>
 
             <input
