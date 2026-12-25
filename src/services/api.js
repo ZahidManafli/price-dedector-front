@@ -401,6 +401,16 @@ export const ebayAPI = {
   // while category/item specifics come from each item's own eBay-reference
   // scrape, AI-filled/corrected against eBay's taxonomy the same way.
   bucketBulkList: (payload) => api.post('/ebay/bucket/bulk-list', payload),
+  // Listing Bucket persistence (server-side, see routes/ebay.js) — replaces
+  // the old localStorage-only bucket.
+  getBucketItems: () => api.get('/ebay/bucket/items'),
+  saveBucketItem: (payload) => api.post('/ebay/bucket/items', payload),
+  deleteBucketItem: (id) => api.delete(`/ebay/bucket/items/${encodeURIComponent(id)}`),
+  clearBucketItems: () => api.delete('/ebay/bucket/items'),
+  getBucketSuccessHistory: () => api.get('/ebay/bucket/success'),
+  addBucketSuccessHistory: (payload) => api.post('/ebay/bucket/success', payload),
+  deleteBucketSuccessHistory: (id) => api.delete(`/ebay/bucket/success/${encodeURIComponent(id)}`),
+  clearBucketSuccessHistory: () => api.delete('/ebay/bucket/success'),
   // ListOnEbayModal.jsx — same AI item-specifics pipeline Checkila Smart's
   // Amazon Lookup already has, generalized for the plain "List on eBay" flow.
   aiFillItemSpecifics: (payload) => api.post('/ebay/item-specifics/ai-fill', payload),
@@ -543,6 +553,7 @@ export const aquilineAPI = {
 export const dewisoAPI = {
   getHistory: (limit = 20) => api.get('/dewiso/history', { params: { limit } }),
   saveHistory: (payload) => api.post('/dewiso/history', payload),
+  deleteHistory: (id) => api.delete(`/dewiso/history/${encodeURIComponent(id)}`),
   uploadImages: (formData) =>
     api.post('/dewiso/images/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

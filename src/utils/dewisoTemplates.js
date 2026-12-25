@@ -30,6 +30,25 @@ export function buildFullHtml(bodyHtml, { navBg, navText, contentBg, contentText
 </head><body>${bodyHtml}</body></html>`;
 }
 
+// Wraps a user's OWN uploaded HTML file ("own_html" layout in DewisoPage.jsx).
+// Unlike buildFullHtml, this never forces its own colors/!important rules onto
+// the page — that would stomp whatever design the user actually uploaded.
+// headExtra is the <style>/<link rel="stylesheet"> tags pulled from that
+// file's own <head> (see extractHeadExtra in DewisoPage.jsx), appended after
+// the Bootstrap base so a file that still leans on Bootstrap's grid classes
+// (e.g. one exported from one of our own templates) keeps working, while a
+// fully custom design's own CSS still wins on the cascade for anything it
+// overrides.
+export function buildOwnHtmlFullHtml(bodyHtml, headExtra = '') {
+  return `<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css">
+<style>body{margin:0;padding:0;}img{max-width:100%;}</style>
+${headExtra || ''}
+</head><body>${bodyHtml}</body></html>`;
+}
+
 export const CHECKILA_TEMPLATES = [
   {
     id: 'luxe',

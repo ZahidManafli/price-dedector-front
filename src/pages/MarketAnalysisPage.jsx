@@ -1974,6 +1974,7 @@ export default function MarketAnalysisPage() {
         onRemove={bucket.removeFromBucket}
         onClear={bucket.clearBucket}
         onAddSuccessfulListing={bucket.addSuccessfulListing}
+        onRemoveSuccessfulListing={bucket.removeSuccessfulListing}
         onUpdateItem={bucket.updateBucketItem}
         isDark={isDark}
         isAdmin={isAdmin}

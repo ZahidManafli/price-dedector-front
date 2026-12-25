@@ -14,81 +14,193 @@
 
 import React, { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShoppingBasket, X, Trash2, ExternalLink, Loader2, CheckCircle2, Package, ChevronRight, AlertCircle, Settings } from 'lucide-react';
+import { ShoppingBasket, X, Trash2, ExternalLink, Loader2, CheckCircle2, Package, ChevronRight, AlertCircle, Settings, Store } from 'lucide-react';
 import ListOnEbayModal from './ListOnEbayModal';
 
 // ─── useBucket hook ─────────────────────────────────────────────────────────────
 // Exposes bucket state + actions. Import this in MarketAnalysisPage and pass down.
+// Persisted server-side (routes/ebay.js's /ebay/bucket/* — see
+// migrations/159_create_ebay_bucket_tables.sql), not in localStorage, so the
+// bucket survives a cleared browser and is visible from any device the user
+// signs into. Writes are fire-and-forget against already-updated local state
+// (the UI never blocks on them) — a failed write just means the change won't
+// have persisted past this browser session, which fails the same way
+// localStorage silently did before.
 
-const BUCKET_STORAGE_KEY = 'checkilaEbayBucket:v1';
-const SUCCESSFUL_LISTINGS_KEY = 'checkilaEbayBucketSuccess:v1';
+// One-time migration key: the bucket used to live only in localStorage under
+// these keys (see git history) — the first load after this change pushes
+// whatever was sitting there up to the server, then clears them, so nobody
+// loses an in-progress bucket just because persistence moved to SQL.
+const LEGACY_BUCKET_STORAGE_KEY = 'checkilaEbayBucket:v1';
+const LEGACY_SUCCESS_STORAGE_KEY = 'checkilaEbayBucketSuccess:v1';
 
-function loadFromStorage(key, fallback) {
+function readLegacyLocalStorage(key) {
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
   } catch {
-    return fallback;
+    return null;
   }
 }
 
-function saveToStorage(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {}
-}
-
 export function useBucket() {
-  const [items, setItems] = useState(() => loadFromStorage(BUCKET_STORAGE_KEY, []));
-  const [successfulListings, setSuccessfulListings] = useState(() => loadFromStorage(SUCCESSFUL_LISTINGS_KEY, []));
+  const [items, setItems] = useState([]);
+  const [successfulListings, setSuccessfulListings] = useState([]);
+  const [loaded, setLoaded] = useState(false);
 
-  // Persist items to localStorage on change
-  React.useEffect(() => {
-    saveToStorage(BUCKET_STORAGE_KEY, items);
-  }, [items]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        const [itemsRes, successRes] = await Promise.all([
+          ebayAPI.getBucketItems(),
+          ebayAPI.getBucketSuccessHistory(),
+        ]);
+        if (cancelled) return;
+        let serverItems = Array.isArray(itemsRes?.data?.items) ? itemsRes.data.items : [];
+        let serverSuccess = Array.isArray(successRes?.data?.listings) ? successRes.data.listings : [];
 
-  React.useEffect(() => {
-    saveToStorage(SUCCESSFUL_LISTINGS_KEY, successfulListings);
-  }, [successfulListings]);
+        // Migrate any pre-existing localStorage bucket exactly once, only
+        // when the server bucket is empty (never overwrites real server data).
+        if (serverItems.length === 0 && serverSuccess.length === 0) {
+          const legacyItems = readLegacyLocalStorage(LEGACY_BUCKET_STORAGE_KEY);
+          const legacySuccess = readLegacyLocalStorage(LEGACY_SUCCESS_STORAGE_KEY);
+          if (legacyItems || legacySuccess) {
+            try {
+              await Promise.all([
+                ...(legacyItems || []).map((entry) =>
+                  ebayAPI.saveBucketItem({ id: entry.id, item: entry.item, scrapedData: entry.scrapedData, asin: entry.asin, ebayAccountId: entry.ebayAccountId })
+                ),
+                ...(legacySuccess || []).map((entry) => ebayAPI.addBucketSuccessHistory(entry)),
+              ]);
+              serverItems = legacyItems || [];
+              serverSuccess = legacySuccess || [];
+              window.localStorage.removeItem(LEGACY_BUCKET_STORAGE_KEY);
+              window.localStorage.removeItem(LEGACY_SUCCESS_STORAGE_KEY);
+            } catch (migrateErr) {
+              console.warn('[bucket] Failed to migrate localStorage bucket to server:', migrateErr?.message);
+            }
+          }
+        }
+
+        setItems(serverItems);
+        setSuccessfulListings(serverSuccess);
+      } catch (err) {
+        console.warn('[bucket] Failed to load bucket from server:', err?.message);
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   const addToBucket = useCallback((item, scrapedData) => {
     setItems((prev) => {
       const exists = prev.find((b) => b.id === item.id);
-      if (exists) {
-        return prev.map((b) => b.id === item.id ? { ...b, scrapedData } : b);
-      }
-      return [
-        ...prev,
-        { id: item.id, item, scrapedData, addedAt: Date.now() },
-      ];
+      if (exists) return prev.map((b) => b.id === item.id ? { ...b, scrapedData } : b);
+      return [...prev, { id: item.id, item, scrapedData, addedAt: Date.now() }];
     });
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.saveBucketItem({ id: item.id, item, scrapedData });
+      } catch (err) {
+        console.warn('[bucket] Failed to save item:', err?.message);
+      }
+    })();
   }, []);
 
   const updateBucketItem = useCallback((id, updates) => {
-    setItems((prev) =>
-      prev.map((b) => b.id === id ? { ...b, ...updates } : b)
-    );
+    setItems((prev) => prev.map((b) => b.id === id ? { ...b, ...updates } : b));
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.saveBucketItem({ id, ...updates });
+      } catch (err) {
+        console.warn('[bucket] Failed to save item update:', err?.message);
+      }
+    })();
   }, []);
 
   const removeFromBucket = useCallback((id) => {
     setItems((prev) => prev.filter((b) => b.id !== id));
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.deleteBucketItem(id);
+      } catch (err) {
+        console.warn('[bucket] Failed to delete item:', err?.message);
+      }
+    })();
   }, []);
 
-  const clearBucket = useCallback(() => setItems([]), []);
+  const clearBucket = useCallback(() => {
+    setItems([]);
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.clearBucketItems();
+      } catch (err) {
+        console.warn('[bucket] Failed to clear bucket:', err?.message);
+      }
+    })();
+  }, []);
 
   const addSuccessfulListing = useCallback((listing) => {
-    setSuccessfulListings((prev) => [{ ...listing, addedAt: Date.now() }, ...prev]);
+    const id = listing?.id || (window.crypto?.randomUUID ? window.crypto.randomUUID() : `local-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const entry = { ...listing, id, addedAt: Date.now() };
+    setSuccessfulListings((prev) => [entry, ...prev]);
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.addBucketSuccessHistory(entry);
+      } catch (err) {
+        console.warn('[bucket] Failed to record successful listing:', err?.message);
+      }
+    })();
+  }, []);
+
+  // Removes one entry from the "✅ Successfully Listed" history panel — just
+  // a reminder list, not a listing-management action, so this never touches
+  // the live eBay listing itself.
+  const removeSuccessfulListing = useCallback((id) => {
+    setSuccessfulListings((prev) => prev.filter((l) => l.id !== id));
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.deleteBucketSuccessHistory(id);
+      } catch (err) {
+        console.warn('[bucket] Failed to delete history entry:', err?.message);
+      }
+    })();
+  }, []);
+
+  const clearSuccessfulListings = useCallback(() => {
+    setSuccessfulListings([]);
+    (async () => {
+      try {
+        const { ebayAPI } = await import('../services/api');
+        await ebayAPI.clearBucketSuccessHistory();
+      } catch (err) {
+        console.warn('[bucket] Failed to clear history:', err?.message);
+      }
+    })();
   }, []);
 
   return {
     items,
     successfulListings,
+    loaded,
     addToBucket,
     updateBucketItem,
     removeFromBucket,
     clearBucket,
     addSuccessfulListing,
+    removeSuccessfulListing,
+    clearSuccessfulListings,
   };
 }
 
@@ -179,6 +291,7 @@ export function BucketDrawer({
   onRemove,
   onClear,
   onAddSuccessfulListing,
+  onRemoveSuccessfulListing,
   onUpdateItem,
   isDark,
   isAdmin = false,
@@ -375,12 +488,26 @@ export function BucketDrawer({
           itemSpecificsObj = scraped.itemSpecifics;
         }
 
+        // Manual "general info" edits (see ListOnEbayModal.jsx's handleSubmit)
+        // are only sent for fields actually flagged in manualOverrides — an
+        // untouched field is left for the backend to keep computing fresh
+        // from the Amazon ASIN, exactly as before.
+        const manualOverrides = scraped.manualOverrides && typeof scraped.manualOverrides === 'object' ? scraped.manualOverrides : {};
+        const overrides = {};
+        if (manualOverrides.title && scraped.title) overrides.title = scraped.title;
+        if (manualOverrides.description && scraped.description) overrides.description = scraped.description;
+        if (manualOverrides.price && scraped.price != null) overrides.price = Number(scraped.price);
+        if (manualOverrides.quantity && scraped.quantity != null) overrides.quantity = Number(scraped.quantity);
+        if (manualOverrides.categoryId && scraped.categoryId) overrides.categoryId = scraped.categoryId;
+        if (manualOverrides.conditionId && scraped.conditionId != null) overrides.conditionId = Number(scraped.conditionId);
+
         return {
           asin: entry.asin,
           categoryId: scraped.categoryId || '',
           itemSpecifics: itemSpecificsObj,
           conditionId: scraped.conditionId ?? 1000,
           ebayAccountId: resolveItemEbayAccountId(entry),
+          overrides,
         };
       });
 
@@ -542,6 +669,19 @@ export function BucketDrawer({
                         <p className="text-xs font-medium line-clamp-2 leading-snug">
                           {entry.item?.title || 'Untitled'}
                         </p>
+                        {entry.item?.sellerName && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const query = new URLSearchParams({ openSearch: '1', sellerUsername: entry.item.sellerName, offset: '0' });
+                              window.open(`/market-analysis?${query.toString()}`, '_blank', 'noopener,noreferrer');
+                            }}
+                            title="Bu satıcının Checkila Analiz-də elanlarına bax"
+                            className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${isDark ? 'text-blue-400' : 'text-blue-600'}`}
+                          >
+                            <Store size={10} /> {entry.item.sellerName}
+                          </button>
+                        )}
                         <div className={`flex items-center gap-2 mt-0.5 text-xs ${subText}`}>
                           {entry.scrapedData?.price != null && (
                             <span className="font-semibold text-emerald-500">
@@ -649,21 +789,31 @@ export function BucketDrawer({
           {/* ── Successful listings ── */}
           {successfulListings.length > 0 && (
             <section className="mt-2">
-              <p className={`text-xs font-semibold uppercase tracking-wider mb-2 ${subText}`}>
-                ✅ Successfully Listed ({successfulListings.length})
-              </p>
+              <div className="flex items-center justify-between mb-2">
+                <p className={`text-xs font-semibold uppercase tracking-wider ${subText}`}>
+                  ✅ Successfully Listed ({successfulListings.length})
+                </p>
+                {typeof onRemoveSuccessfulListing === 'function' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      for (const l of successfulListings) {
+                        await onRemoveSuccessfulListing(l.id);
+                      }
+                    }}
+                    className={`text-[11px] px-2 py-0.5 rounded-lg transition-colors ${dangerBtn}`}
+                    title="Clear listing history"
+                  >
+                    Clear history
+                  </button>
+                )}
+              </div>
               <div className="space-y-2">
                 {successfulListings.map((listing, idx) => (
-                  <button
-                    key={`${listing.itemId}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      const url = listing.listingUrl || `https://www.ebay.com/itm/${listing.itemId}`;
-                      window.open(url, '_blank', 'noopener,noreferrer');
-                    }}
-                    title="Open on eBay"
+                  <div
+                    key={listing.id || `${listing.itemId}-${idx}`}
                     className={`
-                      w-full text-left rounded-xl border p-3
+                      w-full rounded-xl border p-3
                       flex items-center gap-3
                       transition-colors group
                       ${isDark
@@ -673,19 +823,37 @@ export function BucketDrawer({
                     `}
                   >
                     <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
-                    <div className="flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = listing.listingUrl || `https://www.ebay.com/itm/${listing.itemId}`;
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                      }}
+                      title="Open on eBay"
+                      className="flex-1 min-w-0 text-left"
+                    >
                       <p className="text-xs font-medium line-clamp-1">{listing.title}</p>
                       <p className={`text-xs font-mono ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
                         #{listing.itemId}
                       </p>
-                    </div>
+                    </button>
                     <ExternalLink
                       size={13}
                       className={`shrink-0 opacity-0 group-hover:opacity-100 transition-opacity ${
                         isDark ? 'text-emerald-400' : 'text-emerald-600'
                       }`}
                     />
-                  </button>
+                    {typeof onRemoveSuccessfulListing === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveSuccessfulListing(listing.id)}
+                        title="Remove from history"
+                        className={`p-1 rounded-lg transition-colors shrink-0 ${dangerBtn}`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             </section>

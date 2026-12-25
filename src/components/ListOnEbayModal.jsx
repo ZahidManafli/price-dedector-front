@@ -156,6 +156,14 @@ export default function ListOnEbayModal({ item, scrapedOverride, asin, onClose, 
   // see handleImageEdited/moveImage, which set this the moment the user
   // touches the gallery.
   const hasUserEditedImagesRef = useRef(false);
+  // Snapshot of the form's values the moment this bucket item's edit session
+  // opened — diffed against the form at save time so the bucket entry can
+  // remember WHICH fields the seller actually touched (manualOverrides, see
+  // handleSubmit below), not just the full post-edit form state. Bulk listing
+  // (EbayBucket.jsx's handleListAll / backend POST /bucket/bulk-list) honors
+  // only the flagged fields, so an untouched field still gets freshly
+  // recomputed from the Amazon ASIN at listing time.
+  const originalScrapedFormRef = useRef(null);
   const [result, setResult] = useState(null);
   const [jobState, setJobState] = useState(null); // background listing job (services/listingJobs.js)
   const successReportedRef = useRef(false);
@@ -220,6 +228,14 @@ export default function ListOnEbayModal({ item, scrapedOverride, asin, onClose, 
       setItemSpecifics(ensureItemOriginSpec(scrapedOverride.itemSpecifics || []));
       setDisplayUrls(overridePics);
       setmaxDimensionImageUrls(overridePics);
+      originalScrapedFormRef.current = {
+        title: String(scrapedOverride.title || item.title || '').slice(0, 80),
+        description: String(scrapedOverride.description || item.title || ''),
+        price: scrapedOverride.price != null ? String(Number(scrapedOverride.price).toFixed(2)) : '',
+        quantity: String(scrapedOverride.quantity || 1),
+        categoryId: String(scrapedOverride.categoryId || item.categoryId || item.raw?.categoryId || ''),
+        conditionId: scrapedOverride.conditionId ?? 1000,
+      };
       return; // Skip the normal scrape path
     }
 
@@ -560,11 +576,33 @@ export default function ListOnEbayModal({ item, scrapedOverride, asin, onClose, 
       setSubmitting(true);
       try {
         const pictureUrlsHiRes = [...new Set(maxDimensionImageUrls.filter(Boolean))];
+        const descriptionHtml = getDescriptionHtml() || markdownToPlainText(form.title.trim());
+
+        // Which "general info" fields did the seller actually change this
+        // session vs. what the item was hydrated with (originalScrapedFormRef)?
+        // Flags accumulate across edit sessions (OR'd with any already stored
+        // on scrapedOverride) so a field stays "manual" even if a later save
+        // happens to leave it unchanged from last time.
+        const stripForCompare = (html) => String(html || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+        const baseline = originalScrapedFormRef.current || {};
+        const changed = {
+          title: form.title.trim() !== String(baseline.title || ''),
+          description: stripForCompare(descriptionHtml) !== stripForCompare(baseline.description),
+          price: Number(form.price) !== Number(baseline.price || 0),
+          quantity: (Math.max(1, Number(form.quantity) || 1)) !== (Math.max(1, Number(baseline.quantity) || 1)),
+          categoryId: form.categoryId.trim() !== String(baseline.categoryId || ''),
+          conditionId: Number(form.conditionId) !== Number(baseline.conditionId ?? 1000),
+        };
+        const manualOverrides = { ...(scrapedOverride?.manualOverrides || {}) };
+        Object.entries(changed).forEach(([key, isChanged]) => {
+          if (isChanged) manualOverrides[key] = true;
+        });
+
         // Always build a new scrapedData object, never mutate or spread scrapedOverride
         const newScrapedData = {
           title: form.title.trim(),
           // Convert Markdown to plain text for safety
-          description: getDescriptionHtml() || markdownToPlainText(form.title.trim()),
+          description: descriptionHtml,
           useRawDewisoHtml: !!form.useRawDewisoHtml,
           price: Number(form.price),
           quantity: Math.max(1, Number(form.quantity) || 1),
@@ -578,6 +616,7 @@ export default function ListOnEbayModal({ item, scrapedOverride, asin, onClose, 
           paymentPolicyId: form.paymentPolicyId,
           returnPolicyId: form.returnPolicyId,
           fulfillmentPolicyId: form.fulfillmentPolicyId,
+          manualOverrides,
         };
         onUpdateItem({ scrapedData: newScrapedData });
         setSubmitting(false);

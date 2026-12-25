@@ -4,9 +4,10 @@ import { dewisoAPI } from '../services/api';
 import Alert from '../components/Alert';
 import TutorialVideoButton from '../components/TutorialVideoButton';
 import { useTheme } from '../context/ThemeContext';
-import { Sparkles, X, Loader2 } from 'lucide-react';
+import { Sparkles, X, Loader2, Trash2 } from 'lucide-react';
 import {
   buildFullHtml,
+  buildOwnHtmlFullHtml,
   CHECKILA_TEMPLATES,
   TWO_IMAGE_TEMPLATES,
   THREE_IMAGE_TEMPLATES,
@@ -80,6 +81,23 @@ function extractEditableHtml(html) {
     return doc.body?.innerHTML?.trim() || '';
   }
   return source;
+}
+
+// Pulls the styling out of an uploaded full HTML file's own <head> so it
+// survives being spliced into our managed document (see buildOwnHtmlFullHtml).
+// Only <style> and stylesheet <link> tags are kept — a <script>, <base> or
+// duplicate charset/viewport <meta> from someone else's page has no business
+// running inside ours, and <title> has nowhere relevant to go.
+function extractHeadExtra(html) {
+  const source = String(html || '').trim();
+  if (!source || !/<html[\s>]/i.test(source)) return '';
+  try {
+    const doc = new DOMParser().parseFromString(source, 'text/html');
+    const keep = Array.from(doc.head?.querySelectorAll('style, link[rel="stylesheet"]') || []);
+    return keep.map((el) => el.outerHTML).join('\n');
+  } catch {
+    return '';
+  }
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -440,6 +458,11 @@ export default function DewisoPage() {
   // Template meta
   const [templateName, setTemplateName] = useState('My Dewiso Template');
   const [bodyHtml, setBodyHtml] = useState(() => ONE_COL_BODY);
+  // Only relevant for layout === 'own_html' — the <style>/<link> tags pulled
+  // from an uploaded HTML file's own <head> (see extractHeadExtra), kept
+  // separate from bodyHtml so it round-trips through history save/load
+  // without duplicating itself into the saved document on every reload.
+  const [ownHtmlHead, setOwnHtmlHead] = useState('');
 
   // History
   const [history, setHistory] = useState([]);
@@ -492,8 +515,10 @@ export default function DewisoPage() {
 
   /* ── Full HTML for download/copy ── */
   const fullHtml = useMemo(
-    () => buildFullHtml(bodyHtml, { navBg, navText, contentBg, contentText }),
-    [bodyHtml, navBg, navText, contentBg, contentText]
+    () => (layout === 'own_html'
+      ? buildOwnHtmlFullHtml(bodyHtml, ownHtmlHead)
+      : buildFullHtml(bodyHtml, { navBg, navText, contentBg, contentText })),
+    [layout, bodyHtml, navBg, navText, contentBg, contentText, ownHtmlHead]
   );
 
   /* ── Write content into iframe ──
@@ -579,12 +604,30 @@ export default function DewisoPage() {
   /* ── Handlers ── */
   const handleUploadHtmlFile = async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    const extracted = extractEditableHtml(text);
-    setBodyHtml(extracted);
-    writeIframe(buildFullHtml(extracted, { navBg, navText, contentBg, contentText }));
-    setAlert({ type: 'success', message: t('dewisoPage.loadedFile', { fileName: file.name }) });
+    if (!file) {
+      e.target.value = '';
+      return;
+    }
+    try {
+      const text = await file.text();
+      const extracted = extractEditableHtml(text);
+      const headExtra = extractHeadExtra(text);
+      if (!extracted) {
+        setAlert({ type: 'error', message: t('dewisoPage.loadFileFailed') });
+        return;
+      }
+      setLayout('own_html');
+      setOwnHtmlHead(headExtra);
+      setBodyHtml(extracted);
+      writeIframe(buildOwnHtmlFullHtml(extracted, headExtra));
+      setAlert({ type: 'success', message: t('dewisoPage.loadedFile', { fileName: file.name }) });
+    } catch (err) {
+      setAlert({ type: 'error', message: t('dewisoPage.loadFileFailed') });
+    } finally {
+      // Without this, re-selecting the exact same file name a second time
+      // (e.g. after fixing it and re-uploading) never fires onChange again.
+      e.target.value = '';
+    }
   };
 
   const handleImageUpload = async (e) => {
@@ -624,7 +667,7 @@ export default function DewisoPage() {
         name: templateName || 'Untitled',
         mode: layout,
         html: fullHtml,
-        meta: { navBg, navText, contentBg, contentText, images: uploadedImages },
+        meta: { navBg, navText, contentBg, contentText, images: uploadedImages, ownHtmlHead },
       };
       const res = await dewisoAPI.saveHistory(payload);
       const nextId = res?.data?.id || selectedHistoryId;
@@ -642,9 +685,12 @@ export default function DewisoPage() {
   const loadFromHistory = (item) => {
     setSelectedHistoryId(item.id);
     setTemplateName(item.name || 'Untitled');
-    setLayout(item.mode || 'one_col');
+    const mode = item.mode || 'one_col';
+    setLayout(mode);
     const extracted = extractEditableHtml(item.html || '');
     setBodyHtml(extracted);
+    const headExtra = mode === 'own_html' ? (item.meta?.ownHtmlHead || '') : '';
+    setOwnHtmlHead(headExtra);
     if (item.meta) {
       setNavBg(item.meta.navBg || '#2A0948');
       setNavText(item.meta.navText || '#ffffff');
@@ -652,18 +698,36 @@ export default function DewisoPage() {
       setContentText(item.meta.contentText || '#000000');
       setUploadedImages(Array.isArray(item.meta.images) ? item.meta.images : []);
     }
-    writeIframe(buildFullHtml(extracted, {
-      navBg: item.meta?.navBg || navBg,
-      navText: item.meta?.navText || navText,
-      contentBg: item.meta?.contentBg || contentBg,
-      contentText: item.meta?.contentText || contentText,
-    }));
+    if (mode === 'own_html') {
+      writeIframe(buildOwnHtmlFullHtml(extracted, headExtra));
+    } else {
+      writeIframe(buildFullHtml(extracted, {
+        navBg: item.meta?.navBg || navBg,
+        navText: item.meta?.navText || navText,
+        contentBg: item.meta?.contentBg || contentBg,
+        contentText: item.meta?.contentText || contentText,
+      }));
+    }
+  };
+
+  const deleteHistoryItem = async (item) => {
+    if (!window.confirm(t('dewisoPage.confirmDeleteHistory', { name: item.name }))) return;
+    const previous = history;
+    setHistory((prev) => prev.filter((h) => h.id !== item.id));
+    if (selectedHistoryId === item.id) setSelectedHistoryId(null);
+    try {
+      await dewisoAPI.deleteHistory(item.id);
+    } catch (err) {
+      setHistory(previous);
+      setAlert({ type: 'error', message: err.response?.data?.error || t('dewisoPage.deleteHistoryFailed') });
+    }
   };
 
   const loadCheckilaTemplate = (tpl) => {
     setSelectedHistoryId(null);
     setTemplateName(tpl.name);
     setLayout('two_col');
+    setOwnHtmlHead('');
     setNavBg(tpl.navBg);
     setNavText(tpl.navText);
     setContentBg(tpl.contentBg);
@@ -876,10 +940,12 @@ export default function DewisoPage() {
                     setLayout(l);
                     // Load the correct default body when switching layouts
                     if (l === 'one_col') {
+                      setOwnHtmlHead('');
                       setBodyHtml(ONE_COL_BODY);
                       writeIframe(buildFullHtml(ONE_COL_BODY, { navBg, navText, contentBg, contentText }));
                       setAlert({ type: 'success', message: t('dewisoPage.oneColumnTemplateLoaded') });
                     } else if (l === 'two_col') {
+                      setOwnHtmlHead('');
                       setBodyHtml(TWO_COL_BODY);
                       writeIframe(buildFullHtml(TWO_COL_BODY, { navBg, navText, contentBg, contentText }));
                       setAlert({ type: 'success', message: t('dewisoPage.twoColumnsTemplateLoaded') });
@@ -958,7 +1024,10 @@ export default function DewisoPage() {
               <button
                 className="btn-secondary text-xs"
                 onClick={() => {
-                  const body = layout === 'two_col' ? TWO_COL_BODY : ONE_COL_BODY;
+                  const nextLayout = layout === 'two_col' ? 'two_col' : 'one_col';
+                  const body = nextLayout === 'two_col' ? TWO_COL_BODY : ONE_COL_BODY;
+                  setLayout(nextLayout);
+                  setOwnHtmlHead('');
                   setBodyHtml(body);
                   writeIframe(buildFullHtml(body, { navBg, navText, contentBg, contentText }));
                   setAlert({ type: 'success', message: t('dewisoPage.defaultTemplateLoaded') });
@@ -1014,11 +1083,9 @@ export default function DewisoPage() {
                 </div>
               ) : (
                 history.map((item) => (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() => loadFromHistory(item)}
-                    className={`w-full text-left rounded-lg border px-3 py-2 text-sm transition-all hover:shadow-sm ${
+                    className={`w-full rounded-lg border px-3 py-2 text-sm transition-all hover:shadow-sm flex items-start gap-2 ${
                       selectedHistoryId === item.id
                         ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
                         : isDark
@@ -1026,12 +1093,22 @@ export default function DewisoPage() {
                           : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-semibold truncate">{item.name}</div>
-                      {selectedHistoryId === item.id && <span className="text-indigo-500 text-xs flex-shrink-0">● Active</span>}
-                    </div>
-                    <div className="text-xs opacity-60 mt-0.5">{item.updatedAt ? new Date(item.updatedAt).toLocaleString() : ''}</div>
-                  </button>
+                    <button type="button" onClick={() => loadFromHistory(item)} className="flex-1 min-w-0 text-left">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold truncate">{item.name}</div>
+                        {selectedHistoryId === item.id && <span className="text-indigo-500 text-xs flex-shrink-0">● Active</span>}
+                      </div>
+                      <div className="text-xs opacity-60 mt-0.5">{item.updatedAt ? new Date(item.updatedAt).toLocaleString() : ''}</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteHistoryItem(item)}
+                      title={t('dewisoPage.deleteHistoryItem')}
+                      className={`flex-shrink-0 p-1 rounded transition ${isDark ? 'text-slate-500 hover:text-red-400 hover:bg-red-950/40' : 'text-slate-400 hover:text-red-600 hover:bg-red-50'}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 ))
               )}
             </div>
