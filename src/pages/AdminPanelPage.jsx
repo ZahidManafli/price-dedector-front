@@ -7,7 +7,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import PartnersManagement from '../components/PartnersManagement';
 import ZikAccounts from '../components/ZikAccounts';
 import ReferralManagementTab from '../components/ReferralManagementTab';
-import { ShieldCheck, Users, UserPlus, Pencil, ListChecks, PackageOpen, RefreshCw, Search, Trash2, AlertTriangle, CalendarClock, Clock3, ShieldAlert, Plus, X, Eye, Star, Check, Shield, ChevronDown, Zap, Globe, LifeBuoy, Inbox, Layers, Share2, Handshake, Bell, Sparkles, Gift, ShoppingCart, PlayCircle, Bot, KeyRound, Webhook, Wrench, Trophy, Copy, DollarSign, Ban } from 'lucide-react';
+import { ShieldCheck, Users, UserPlus, Pencil, ListChecks, PackageOpen, RefreshCw, Search, Trash2, AlertTriangle, CalendarClock, Clock3, ShieldAlert, Plus, X, Eye, Star, Check, Shield, ChevronDown, Zap, Globe, LifeBuoy, Inbox, Layers, Share2, Handshake, Bell, Sparkles, Gift, ShoppingCart, PlayCircle, Bot, KeyRound, Webhook, Wrench, Trophy, Copy, DollarSign, Ban, Store } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { TAB_KEYS, USER_DEFAULT_ALLOWED_TABS } from '../utils/planAccess';
 import * as XLSX from 'xlsx';
@@ -276,6 +276,7 @@ export default function AdminPanelPage() {
   const [expiryFrom, setExpiryFrom] = useState(null);
   const [expiryTo, setExpiryTo] = useState(null);
   const [ipModal, setIpModal] = useState({ open: false, user: null, ipHistory: [] });
+  const [ebayAccountsModal, setEbayAccountsModal] = useState({ open: false, user: null, accounts: [], activeEbayAccountId: null });
   const [requests, setRequests] = useState([]);
   const [plans, setPlans] = useState([]);
 
@@ -707,6 +708,46 @@ export default function AdminPanelPage() {
       setIpModal({ open: true, user, ipHistory: res?.data?.ipHistory || [] });
     } catch (err) {
       setAlert({ type: 'error', message: err?.response?.data?.error || err.message || t('adminPanelPage.failedToLoadIpHistory') });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleShowEbayAccounts = async (user) => {
+    try {
+      setLoading(true);
+      const res = await adminAPI.getUserEbayAccounts(user.id);
+      setEbayAccountsModal({
+        open: true,
+        user,
+        accounts: res?.data?.accounts || [],
+        activeEbayAccountId: res?.data?.activeEbayAccountId || null,
+      });
+    } catch (err) {
+      setAlert({ type: 'error', message: err?.response?.data?.error || err.message || t('adminPanelPage.failedToLoadEbayAccounts') });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeleteUserEbayAccount = async (account) => {
+    const user = ebayAccountsModal.user;
+    if (!user) return;
+    const label = account.connectionName || account.profileUserId || account.id;
+    if (!window.confirm(t('adminPanelPage.confirmDeleteUserEbayAccount', { label }))) return;
+    try {
+      setLoading(true);
+      await adminAPI.deleteUserEbayAccount(user.id, account.id);
+      const res = await adminAPI.getUserEbayAccounts(user.id);
+      setEbayAccountsModal({
+        open: true,
+        user,
+        accounts: res?.data?.accounts || [],
+        activeEbayAccountId: res?.data?.activeEbayAccountId || null,
+      });
+      setAlert({ type: 'success', message: t('adminPanelPage.userEbayAccountDeleted') });
+    } catch (err) {
+      setAlert({ type: 'error', message: err?.response?.data?.error || err.message || t('adminPanelPage.failedToDeleteUserEbayAccount') });
     } finally {
       setLoading(false);
     }
@@ -1307,6 +1348,10 @@ export default function AdminPanelPage() {
                               className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-400 hover:text-blue-400' : 'hover:bg-blue-50 text-slate-400 hover:text-blue-600'}`}>
                               <Globe size={14} />
                             </button>
+                            <button type="button" onClick={() => handleShowEbayAccounts(u)} title={t('adminPanelPage.viewEbayAccounts')}
+                              className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-400 hover:text-amber-400' : 'hover:bg-amber-50 text-slate-400 hover:text-amber-600'}`}>
+                              <Store size={14} />
+                            </button>
                             <button type="button" onClick={() => { setEditingUserId(u.id); }} title="Edit user limits"
                               className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-400 hover:text-indigo-400' : 'hover:bg-indigo-50 text-slate-400 hover:text-indigo-600'}`}>
                               <Pencil size={14} />
@@ -1531,6 +1576,60 @@ export default function AdminPanelPage() {
                         <td className="px-4 py-2">{row.device || '—'}</td>
                         <td className="px-4 py-2">{row.device_model || '—'}</td>
                         <td className="px-4 py-2 whitespace-nowrap">{row.created_at ? new Date(row.created_at).toLocaleString() : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── User eBay Accounts Modal (admin view/delete) ──────────────── */}
+        {ebayAccountsModal.open && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={(e) => { if (e.target === e.currentTarget) setEbayAccountsModal({ open: false, user: null, accounts: [], activeEbayAccountId: null }); }}>
+            <div className={`relative w-full max-w-2xl rounded-2xl shadow-2xl border overflow-hidden ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+              <div className={`flex items-center justify-between px-6 py-4 border-b ${isDark ? 'border-slate-700 bg-slate-800/60' : 'border-slate-100 bg-slate-50/80'}`}>
+                <div>
+                  <h3 className={`font-semibold ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>{t('adminPanelPage.ebayAccountsFor', { email: ebayAccountsModal.user?.email })}</h3>
+                </div>
+                <button onClick={() => setEbayAccountsModal({ open: false, user: null, accounts: [], activeEbayAccountId: null })} className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-400' : 'hover:bg-slate-100 text-slate-500'}`}><X size={15} /></button>
+              </div>
+              <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table className="min-w-full text-xs">
+                  <thead className={`sticky top-0 ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-50 text-slate-500'}`}>
+                    <tr>
+                      {[t('adminPanelPage.ebayAccountName'), t('adminPanelPage.ebaySellerId'), t('adminPanelPage.ebayCountry'), t('adminPanelPage.status'), ''].map(h => (
+                        <th key={h} className="px-4 py-2.5 text-left font-semibold uppercase tracking-wider text-[11px]">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className={isDark ? 'divide-y divide-slate-700/60' : 'divide-y divide-slate-100'}>
+                    {ebayAccountsModal.accounts.length === 0 ? (
+                      <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">{t('adminPanelPage.noEbayAccountsFound')}</td></tr>
+                    ) : ebayAccountsModal.accounts.map((acc) => (
+                      <tr key={acc.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50/60'}>
+                        <td className="px-4 py-2">
+                          {acc.connectionName || acc.profileUserId || acc.id}
+                          {acc.id === ebayAccountsModal.activeEbayAccountId && (
+                            <span className="ml-2 inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">{t('adminPanelPage.active')}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2">{acc.profileUserId || '—'}</td>
+                        <td className="px-4 py-2">{acc.country || '—'}</td>
+                        <td className="px-4 py-2">
+                          {acc.connected ? (
+                            <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">{t('adminPanelPage.connected')}</span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">{t('adminPanelPage.disconnected')}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-right">
+                          <button type="button" onClick={() => handleDeleteUserEbayAccount(acc)} title={t('adminPanelPage.deleteUserEbayAccount')}
+                            className={`h-7 w-7 rounded-lg inline-flex items-center justify-center transition-colors ${isDark ? 'hover:bg-red-900/30 text-slate-400 hover:text-red-400' : 'hover:bg-red-50 text-slate-400 hover:text-red-500'}`}>
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
