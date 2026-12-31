@@ -294,7 +294,6 @@ export function BucketDrawer({
   onRemoveSuccessfulListing,
   onUpdateItem,
   isDark,
-  isAdmin = false,
 }) {
   const [activeModal, setActiveModal] = useState(null); // bucketEntry
   const [bulkListingIds, setBulkListingIds] = useState([]); // item ids currently being bulk listed
@@ -314,7 +313,7 @@ export function BucketDrawer({
   const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
-    if (!open || !isAdmin) return undefined; // bulk-listing (and its settings) is admin-only
+    if (!open) return undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -412,7 +411,7 @@ export function BucketDrawer({
     setActiveModal(null);
   };
 
-  // Admin-only. Lists every basket item in ONE request to the backend; eBay's
+  // Lists every basket item in ONE request to the backend; eBay's
   // GraphQL gateway only allows one root mutation field per request though
   // (see POST /ebay/bucket/bulk-list's doc comment in routes/ebay.js), so the
   // backend still makes one real eBay request per item under the hood —
@@ -429,7 +428,7 @@ export function BucketDrawer({
   );
 
   const handleListAll = async () => {
-    if (!isAdmin || items.length === 0) return;
+    if (items.length === 0) return;
 
     const missingAsin = items.filter((e) => !String(e.asin || '').trim());
     const candidates = items.filter((e) => String(e.asin || '').trim());
@@ -599,17 +598,15 @@ export function BucketDrawer({
                 Clear all
               </button>
             )}
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={openSettings}
-                className={`p-1.5 rounded-lg transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-100 text-slate-600'}`}
-                title="Default margin, stock & description template"
-                aria-label="Bulk-listing settings"
-              >
-                <Settings size={17} />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={openSettings}
+              className={`p-1.5 rounded-lg transition-colors ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-100 text-slate-600'}`}
+              title="Default margin, stock & description template"
+              aria-label="Bulk-listing settings"
+            >
+              <Settings size={17} />
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -693,9 +690,7 @@ export function BucketDrawer({
                           )}
                         </div>
                         {/* Amazon ASIN this item is sourced from — required before bulk
-                            listing (price/stock/description are computed from it).
-                            Bulk listing is admin-only, so non-admins never need this. */}
-                        {isAdmin && (
+                            listing (price/stock/description are computed from it). */}
                         <input
                           type="text"
                           value={entry.asin || ''}
@@ -711,11 +706,10 @@ export function BucketDrawer({
                             }
                           `}
                         />
-                        )}
                         {/* Which connected eBay account THIS item lists to — only
                             shown once there's more than one to choose between;
                             defaults to the active account until overridden. */}
-                        {isAdmin && ebayAccounts.length > 1 && (
+                        {ebayAccounts.length > 1 && (
                         <select
                           value={resolveItemEbayAccountId(entry) || ''}
                           onChange={(e) => onUpdateItem(entry.id, { ebayAccountId: e.target.value })}
@@ -860,8 +854,8 @@ export function BucketDrawer({
           )}
         </div>
 
-        {/* Footer — List All (bulk-listing is admin-only) */}
-        {isAdmin && items.length > 0 && (
+        {/* Footer — List All */}
+        {items.length > 0 && (
           <div className={`px-4 py-4 border-t ${border} shrink-0`}>
             <button
               type="button"
@@ -914,7 +908,7 @@ export function BucketDrawer({
 
       {/* Bulk-listing settings modal — default margin/stock/Dewiso template,
           shared with Checkila Smart's own Amazon Lookup settings. */}
-      {isAdmin && settingsOpen && (
+      {settingsOpen && (
         <>
           <div
             className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm"

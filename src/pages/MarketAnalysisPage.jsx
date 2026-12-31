@@ -1977,7 +1977,6 @@ export default function MarketAnalysisPage() {
         onRemoveSuccessfulListing={bucket.removeSuccessfulListing}
         onUpdateItem={bucket.updateBucketItem}
         isDark={isDark}
-        isAdmin={isAdmin}
       />
     </div>
   );
