@@ -2250,5 +2250,12 @@
     "saving": "Yadda saxlanılır...",
     "endReached": "Məxfilik Siyasətinin sonuna çatdınız.",
     "failed": "Razılıq yadda saxlanılmadı. Yenidən cəhd edin."
+  },
+  "ipBlockedModal": {
+    "title": "IP ünvanınız bloklanıb",
+    "message": "Sorğunuz göndərilə bilmədi, çünki IP ünvanınız admin tərəfindən bloklanıb.",
+    "reasonLabel": "Səbəb",
+    "goToPolicy": "Məxfilik siyasətinə keç",
+    "close": "Bağla"
   }
 }

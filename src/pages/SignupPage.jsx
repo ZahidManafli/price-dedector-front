@@ -5,6 +5,7 @@ import { referralAPI, settingsAPI } from '../services/api';
 import Alert from '../components/Alert';
 import LoadingSpinner from '../components/LoadingSpinner';
 import PaymentMethodPicker from '../components/PaymentMethodPicker';
+import IpBlockedModal from '../components/IpBlockedModal';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -183,6 +184,7 @@ export default function SignupPage() {
   const [paymentStep, setPaymentStep] = useState(false);
   const [alert, setAlert] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [ipBlockReason, setIpBlockReason] = useState(null); // non-null (string or '') => show IpBlockedModal
 
   // Referral load
   useEffect(() => {
@@ -332,7 +334,11 @@ export default function SignupPage() {
       await Swal.fire({ icon: 'success', title: t('common:success'), text: 'Your request has been sent to the admin team.', confirmButtonColor: '#2563eb' });
       navigate('/login');
     } catch (error) {
-      setAlert({ type: 'error', message: error?.response?.data?.error || error.message || t('subscriptionRequestModal.failedToSendRequest') });
+      if (error?.response?.data?.code === 'IP_BLOCKED') {
+        setIpBlockReason(error.response.data.reason || '');
+      } else {
+        setAlert({ type: 'error', message: error?.response?.data?.error || error.message || t('subscriptionRequestModal.failedToSendRequest') });
+      }
     } finally { setLoading(false); }
   };
 
@@ -681,6 +687,10 @@ export default function SignupPage() {
           </Link>
         </div>
       </div>
+
+      {ipBlockReason !== null && (
+        <IpBlockedModal reason={ipBlockReason} onClose={() => setIpBlockReason(null)} />
+      )}
     </div>
   );
 }

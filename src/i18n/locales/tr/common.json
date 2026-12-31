@@ -1821,5 +1821,12 @@
     "saving": "Kaydediliyor...",
     "endReached": "Gizlilik Politikasının sonuna ulaştınız.",
     "failed": "Onayınız kaydedilemedi. Lütfen tekrar deneyin."
+  },
+  "ipBlockedModal": {
+    "title": "IP adresiniz engellendi",
+    "message": "Talebiniz gönderilemedi çünkü IP adresiniz yönetici tarafından engellendi.",
+    "reasonLabel": "Sebep",
+    "goToPolicy": "Gizlilik Politikasına git",
+    "close": "Kapat"
   }
 }

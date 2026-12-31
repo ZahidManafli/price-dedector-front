@@ -9,6 +9,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import PaymentMethodPicker from '../components/PaymentMethodPicker';
 import SubscriptionRequestModal from '../components/SubscriptionRequestModal';
+import IpBlockedModal from '../components/IpBlockedModal';
 import GooglePayModal from '../components/GooglePayModal';
 import PricingPlanCard, { isTrialPlanName, getOwnTrackingAddon } from '../components/plans/PricingPlanCard';
 import { getWalletPaymentLabel } from '../utils/walletPayment';
@@ -232,6 +233,7 @@ export default function UpgradePlanPage() {
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [ipBlockReason, setIpBlockReason] = useState(null); // non-null (string or '') => show IpBlockedModal
 
   // Renewal of the active plan (same endpoints as Settings → Ödəniş)
   const [cards, setCards] = useState([]);
@@ -366,7 +368,11 @@ export default function UpgradePlanPage() {
       setPendingRequest({ id: req?.id, email: req?.email });
       setVerifying(true);
     } catch (err) {
-      Swal.fire({ title: t('upgrade.errorTitle'), text: err?.response?.data?.error || t('upgrade.submitFailed'), icon: 'error', ...swalTheme });
+      if (err?.response?.data?.code === 'IP_BLOCKED') {
+        setIpBlockReason(err.response.data.reason || '');
+      } else {
+        Swal.fire({ title: t('upgrade.errorTitle'), text: err?.response?.data?.error || t('upgrade.submitFailed'), icon: 'error', ...swalTheme });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -614,6 +620,10 @@ export default function UpgradePlanPage() {
         defaultValues={{ name: user?.name || '', surname: user?.surname || '', email: user?.email || '' }}
         onSuccess={onCustomRequestSuccess}
       />
+
+      {ipBlockReason !== null && (
+        <IpBlockedModal reason={ipBlockReason} onClose={() => setIpBlockReason(null)} />
+      )}
     </div>
   );
 }

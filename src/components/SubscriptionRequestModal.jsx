@@ -3,6 +3,7 @@ import { settingsAPI } from '../services/api';
 import { useTranslation } from 'react-i18next';
 import { useLanguage } from '../context/LanguageContext';
 import PaymentMethodPicker from './PaymentMethodPicker';
+import IpBlockedModal from './IpBlockedModal';
 import {
   ArrowRight,
   BarChart3,
@@ -129,6 +130,7 @@ export default function SubscriptionRequestModal({
   const [verificationCode, setVerificationCode] = useState('');
   const [verificationExpiresAt, setVerificationExpiresAt] = useState('');
   const [paymentStep, setPaymentStep] = useState(false);
+  const [ipBlockReason, setIpBlockReason] = useState(null); // non-null (string or '') => show IpBlockedModal
 
   const defaultValuesSignature = useMemo(
     () =>
@@ -325,7 +327,11 @@ export default function SubscriptionRequestModal({
         onSuccess?.();
         onClose?.();
       } catch (err) {
-        setError(err?.response?.data?.error || err?.message || t('subscriptionRequestModal.failedToSendRequest'));
+        if (err?.response?.data?.code === 'IP_BLOCKED') {
+          setIpBlockReason(err.response.data.reason || '');
+        } else {
+          setError(err?.response?.data?.error || err?.message || t('subscriptionRequestModal.failedToSendRequest'));
+        }
       } finally {
         setLoading(false);
       }
@@ -615,6 +621,10 @@ export default function SubscriptionRequestModal({
           </form>
         </div>
       </div>
+
+      {ipBlockReason !== null && (
+        <IpBlockedModal reason={ipBlockReason} onClose={() => setIpBlockReason(null)} />
+      )}
     </div>
   );
 }

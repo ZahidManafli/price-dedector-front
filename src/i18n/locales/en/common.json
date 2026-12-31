@@ -2275,5 +2275,12 @@
     "saving": "Saving...",
     "endReached": "You have reached the end of the Privacy Policy.",
     "failed": "Could not save your consent. Please try again."
+  },
+  "ipBlockedModal": {
+    "title": "Your IP address has been blocked",
+    "message": "Your request could not be sent because your IP address has been blocked by the administrator.",
+    "reasonLabel": "Reason",
+    "goToPolicy": "Go to Privacy Policy",
+    "close": "Close"
   }
 }
