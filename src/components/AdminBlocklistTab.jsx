@@ -37,6 +37,26 @@ const EVENT_LABELS = {
   user_auto_blocked_evasion: 'İstifadəçi avtomatik bloklandı (blok keçmə cəhdi)',
 };
 
+const REFUND_LABELS = {
+  success: 'geri qaytarıldı',
+  failed: 'Epoint rədd etdi',
+  error: 'xəta',
+  unknown: 'nəticə naməlum — Epoint panelində yoxlayın',
+  already_refunded: 'əvvəl geri qaytarılıb',
+  skipped_no_expiry: 'planın bitmə tarixi yoxdur',
+  skipped_no_payment: 'onlayn plan ödənişi tapılmadı',
+  skipped_period_used: 'istifadə olunmamış gün qalmayıb',
+  skipped_no_transaction: 'Epoint transaction ID-si yoxdur',
+  skipped_no_card: 'saxlanılmış kart yox idi',
+};
+
+function describeRefund({ status, amount, response }) {
+  if (!status) return '—';
+  const label = REFUND_LABELS[status] || status;
+  const detail = status === 'success' ? '' : response?.message || response?.body?.message || response?.error || '';
+  return `${amount != null ? `${Number(amount).toFixed(2)} AZN — ` : ''}${label}${detail ? `: ${detail}` : ''}`;
+}
+
 function SubTabButton({ active, onClick, icon: Icon, label, isDark }) {
   return (
     <button
@@ -178,11 +198,13 @@ export default function AdminBlocklistTab() {
       setNewEbayReason('');
       await loadEbayAccounts();
       if (Array.isArray(enforced) && enforced.length > 0) {
-        await Swal.fire({
-          title: 'Bloklandı',
-          html: `Bu eBay hesabı artıq <b>${enforced.length}</b> istifadəçidə qoşulu idi — həmin istifadəçilər avtomatik bloklandı və qalıq ödəniş (varsa) geri qaytarıldı.`,
-          icon: 'warning',
-        });
+        const summary = document.createElement('div');
+        summary.style.whiteSpace = 'pre-line';
+        summary.textContent = [
+          `Bu eBay hesabı ${enforced.length} istifadəçidə tapıldı:`,
+          ...enforced.map((r) => `${r.email || r.userId} — ${r.blocked ? `bloklandı. Refund: ${describeRefund(r.refund || {})}` : 'bloklanmadı (admin hesabı)'}`),
+        ].join('\n\n');
+        await Swal.fire({ title: 'Bloklandı', html: summary, icon: 'warning' });
         await loadEvents();
       }
     } catch (e) {
@@ -437,8 +459,8 @@ export default function AdminBlocklistTab() {
                         {ev.ipAddress || ev.ebayUsername || ev.ebayProfileUserId || ev.userId || '—'}
                       </td>
                       <td className="py-2 px-3 text-xs max-w-[260px] truncate" title={ev.reason || ''}>{ev.reason || '—'}</td>
-                      <td className="py-2 px-3 text-xs">
-                        {ev.refundAmount != null ? `${Number(ev.refundAmount).toFixed(2)} AZN (${ev.refundStatus || '—'})` : '—'}
+                      <td className="py-2 px-3 text-xs max-w-[320px] break-words">
+                        {describeRefund({ status: ev.refundStatus, amount: ev.refundAmount, response: ev.refundResponse })}
                       </td>
                       <td className="py-2 px-3 text-xs whitespace-nowrap">{formatDate(ev.createdAt)}</td>
                     </tr>
